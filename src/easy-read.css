@@ -1,0 +1,97 @@
+/* Dyslexia Helper: the easy-read styles.
+
+   Chrome adds this file to every page, but nothing here does anything until
+   content.js puts data-dh="on ..." on <html>. The words in data-dh switch
+   the parts on:  on = spacing and size,  font = our font,
+   tint = our colours,  short = short lines.
+
+   Every rule needs !important, because the page's own CSS must lose.
+   Code, maths, pictures and icons are left alone: changing them breaks them. */
+
+@font-face {
+  font-family: "DH OpenDyslexic";
+  src: url("chrome-extension://__MSG_@@extension_id__/fonts/OpenDyslexic-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DH OpenDyslexic";
+  src: url("chrome-extension://__MSG_@@extension_id__/fonts/OpenDyslexic-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 1. Letter and word spacing on all text.
+      Not on code, maths, SVG or icons: icon fonts stop working when their
+      letters are spaced out (the icon turns back into a word like "menu"). */
+html[data-dh~="on"] body :not(
+  pre, pre *, code, kbd, samp, svg, svg *, math, math *,
+  i:empty, [aria-hidden="true"], [aria-hidden="true"] *,
+  [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"]
+) {
+  letter-spacing: var(--dh-letter) !important;
+  word-spacing: var(--dh-word) !important;
+}
+
+/* 1b. Spacing is INHERITED: leaving code and icons out of rule 1 isn't enough,
+       they'd still get the spacing from their parent. So reset them. */
+html[data-dh~="on"] body :is(
+  pre, code, kbd, samp, svg, math,
+  i:empty, [aria-hidden="true"],
+  [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"]
+) {
+  letter-spacing: normal !important;
+  word-spacing: normal !important;
+}
+
+/* 2. Our font, with the same exceptions. */
+html[data-dh~="font"] body :not(
+  pre, pre *, code, kbd, samp, svg, svg *, math, math *,
+  i:empty, [aria-hidden="true"], [aria-hidden="true"] *,
+  [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"]
+) {
+  font-family: var(--dh-font) !important;
+}
+
+/* 3. Blocks of reading text: bigger, taller lines, never justified.
+      max(1em, ...) only ever makes text bigger, never smaller. */
+html[data-dh~="on"] body :is(p, li, dd, dt, blockquote, figcaption, td, th, caption, label, summary) {
+  font-size: max(1em, var(--dh-size)) !important;
+  line-height: var(--dh-line) !important;
+  text-align: start !important;
+}
+
+/* 4. No italics: slanted letters are harder to read. Emphasis becomes bold. */
+html[data-dh~="on"] body :is(em, i:not(:empty), cite, dfn, var, address) {
+  font-style: normal !important;
+  font-weight: 700 !important;
+}
+
+/* 5. Short lines: about 60 characters, so the eye finds the next line. */
+html[data-dh~="short"] body :is(p, li, dd, blockquote, figcaption) {
+  max-width: var(--dh-width) !important;
+}
+
+/* 6. Colours. Every box gets the tint (not "transparent"), so sticky headers
+      stay solid and the text behind them doesn't show through.
+      :where() keeps this rule weak, so the link rule below wins over it.
+      Icons are left alone: many sites draw an icon as a shape filled with
+      background-color, so tinting it makes the icon vanish (found on Wikipedia). */
+html[data-dh~="tint"],
+html[data-dh~="tint"] body {
+  background-color: var(--dh-bg) !important;
+  color: var(--dh-text) !important;
+}
+html[data-dh~="tint"] body :where(:not(
+  img, picture, video, canvas, iframe, svg, svg *, mark,
+  input, select, textarea, button, [role="button"],
+  i:empty, [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"]
+)) {
+  background-color: var(--dh-bg) !important;
+  color: var(--dh-text) !important;
+}
+html[data-dh~="tint"] body :is(a, a *) {
+  color: var(--dh-link) !important;
+}

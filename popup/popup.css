@@ -1,0 +1,123 @@
+/* Dyslexia Helper popup. It follows its own advice: plain font, cream
+   background, no pure black on white, big click targets, visible focus. */
+
+:root {
+  --bg: #fbf5e6;
+  --panel: #fffdf7;
+  --ink: #222222;
+  --muted: #555049;
+  --line: #d9cfbb;
+  --accent: #1d6b73;      /* teal: 6.1:1 on --bg */
+  --accent-ink: #ffffff;
+  --focus: #b3401a;
+}
+
+[hidden] { display: none !important; }
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  width: 340px;
+  padding: 14px 16px 12px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 Verdana, "DejaVu Sans", sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.top h1 { font-size: 18px; margin: 0; }
+
+main { display: grid; gap: 14px; }
+
+/* Visible focus for keyboard users, on everything. */
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* --- The switch --- */
+.switch {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; min-height: 52px; padding: 8px 14px;
+  border: 2px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--ink);
+  font: inherit; font-size: 18px; font-weight: 700; cursor: pointer;
+}
+.switch .track {
+  position: relative; width: 52px; height: 30px; flex: none;
+  border-radius: 15px; background: #8a8378;
+  transition: background 0.15s;
+}
+.switch .thumb {
+  position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+  border-radius: 50%; background: #ffffff;
+  transition: transform 0.15s;
+}
+.switch[aria-checked="true"] { border-color: var(--accent); }
+.switch[aria-checked="true"] .track { background: var(--accent); }
+.switch[aria-checked="true"] .thumb { transform: translateX(22px); }
+
+/* --- Preview: popup.js puts the same --dh-* variables on it as on pages --- */
+.preview {
+  margin: 0; padding: 10px 12px; min-height: 64px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--dh-bg, #ffffff);
+  color: var(--dh-text, var(--ink));
+  font-family: var(--dh-font, inherit);
+  font-size: var(--dh-size, 16px);
+  letter-spacing: var(--dh-letter, normal);
+  word-spacing: var(--dh-word, normal);
+  line-height: var(--dh-line, 1.5);
+}
+
+/* --- Settings --- */
+.setting { margin: 0; padding: 0; border: 0; min-width: 0; }
+.setting > label, .setting legend { display: block; font-weight: 700; margin-bottom: 4px; padding: 0; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row input { flex: 1; accent-color: var(--accent); min-height: 28px; }
+.row output { min-width: 4.5em; text-align: end; color: var(--muted); }
+
+.choices { display: flex; gap: 6px; }
+.choices label {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; border: 2px solid var(--line); border-radius: 10px;
+  background: var(--panel); cursor: pointer; font-size: 15px;
+}
+.choices label:has(input:checked) { border-color: var(--accent); background: #e3f0ee; }
+.choices input { accent-color: var(--accent); margin: 0; }
+
+select {
+  width: 100%; min-height: 40px; padding: 4px 8px;
+  border: 2px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink); font: inherit;
+}
+
+.swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.swatches label {
+  display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 8px;
+  border: 2px solid var(--line); border-radius: 10px;
+  background: var(--panel); cursor: pointer; font-size: 14px;
+}
+.swatches label:has(input:checked) { border-color: var(--accent); background: #e3f0ee; }
+/* The radio stays for keyboard and screen readers, but visually the dot shows it. */
+.swatches input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.swatches label:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.dot { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1px solid #8a8378; }
+.dot[data-tint="none"] { background: linear-gradient(135deg, #ffffff 50%, #8a8378 50%); }
+.dot[data-tint="cream"] { background: #fbf5e6; }
+.dot[data-tint="peach"] { background: #fde8d7; }
+.dot[data-tint="yellow"] { background: #fff7c2; }
+.dot[data-tint="mint"] { background: #dff3ef; }
+.dot[data-tint="dark"] { background: #1f1f1f; }
+
+.check { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; min-height: 32px; }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+
+.status { margin: 10px 0 0; min-height: 1.5em; font-size: 14px; color: var(--muted); }
+.status:empty { margin: 0; min-height: 0; }
+
+/* Turning easy-read off greys out the settings but keeps them usable. */
+body.is-off .preview { opacity: 0.6; }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch .track, .switch .thumb { transition: none; }
+}

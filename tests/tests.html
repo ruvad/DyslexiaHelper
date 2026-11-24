@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dyslexia Helper tests</title>
+  <style>
+    body { font: 16px/1.5 Verdana, sans-serif; background: #fbf5e6; color: #222; max-width: 820px; margin: 24px auto; padding: 0 16px; }
+    h1 { font-size: 22px; }
+    h2 { font-size: 18px; margin-top: 28px; }
+    .summary { font-weight: 700; }
+    li { margin: 4px 0; }
+    .pass { color: #1b6b2f; }
+    .fail { color: #a3201a; }
+    .wait { color: #6b665c; }
+    code { background: #efe6d2; padding: 0 4px; }
+    pre#report { background: #efe6d2; padding: 10px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Dyslexia Helper tests</h1>
+  <p>Refresh this page after every change. Green = passing, red = broken, grey = waiting for you to write it.</p>
+  <pre id="report">Running…</pre>
+  <div id="results"></div>
+
+  <script src="../src/settings.js"></script>
+  <script src="../src/sentences.js"></script>
+  <script src="tests.js"></script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dyslexia Helper</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <img src="../icons/icon32.png" alt="" width="24" height="24">
+    <h1>Dyslexia Helper</h1>
+  </header>
+
+  <main>
+    <!-- The big on/off switch. role="switch" + aria-checked lets a screen
+         reader say "Easy-read, switch, on". -->
+    <button id="switch" class="switch" type="button" role="switch" aria-checked="false">
+      <span>Easy-read</span>
+      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+    </button>
+
+    <!-- Shows the chosen look before it touches a page. -->
+    <p id="preview" class="preview">Reading is easier when letters have room.</p>
+
+    <div class="setting">
+      <label for="size">Text size</label>
+      <div class="row">
+        <input id="size" type="range" min="16" max="32" step="2">
+        <output id="size-out" for="size"></output>
+      </div>
+    </div>
+
+    <fieldset class="setting">
+      <legend>Spacing</legend>
+      <div class="choices">
+        <label><input type="radio" name="spacing" value="normal"> Normal</label>
+        <label><input type="radio" name="spacing" value="wide"> Wide</label>
+        <label><input type="radio" name="spacing" value="wider"> Wider</label>
+      </div>
+    </fieldset>
+
+    <div class="setting">
+      <label for="font">Font</label>
+      <select id="font">
+        <option value="verdana">Verdana</option>
+        <option value="arial">Arial</option>
+        <option value="opendyslexic">OpenDyslexic</option>
+        <option value="page">Page font</option>
+      </select>
+    </div>
+
+    <fieldset class="setting">
+      <legend>Background</legend>
+      <div class="swatches">
+        <label><input type="radio" name="tint" value="none"><span class="dot" data-tint="none"></span>Page</label>
+        <label><input type="radio" name="tint" value="cream"><span class="dot" data-tint="cream"></span>Cream</label>
+        <label><input type="radio" name="tint" value="peach"><span class="dot" data-tint="peach"></span>Peach</label>
+        <label><input type="radio" name="tint" value="yellow"><span class="dot" data-tint="yellow"></span>Yellow</label>
+        <label><input type="radio" name="tint" value="mint"><span class="dot" data-tint="mint"></span>Mint</label>
+        <label><input type="radio" name="tint" value="dark"><span class="dot" data-tint="dark"></span>Dark</label>
+      </div>
+    </fieldset>
+
+    <label class="check"><input id="shortLines" type="checkbox"> Short lines</label>
+  </main>
+
+  <!-- Messages like "Reload this page" appear here and are read aloud by screen readers. -->
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+
+  <script src="../src/settings.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
