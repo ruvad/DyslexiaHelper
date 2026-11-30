@@ -11,58 +11,132 @@
     <h1>Dyslexia Helper</h1>
   </header>
 
-  <main>
-    <!-- The big on/off switch. role="switch" + aria-checked lets a screen
-         reader say "Easy-read, switch, on". -->
-    <button id="switch" class="switch" type="button" role="switch" aria-checked="false">
-      <span>Easy-read</span>
-      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+  <!-- Every on/off control is a <button role="switch" data-key="...">.
+       popup.js finds them all by data-key, so adding a switch here is enough.
+       Anything with data-when="key" is only shown while that switch is on. -->
+
+  <section class="group" aria-labelledby="g-easy">
+    <button class="switch main" type="button" role="switch" data-key="on" id="g-easy">
+      <span>Easy-read</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
     </button>
 
-    <!-- Shows the chosen look before it touches a page. -->
-    <p id="preview" class="preview">Reading is easier when letters have room.</p>
+    <div class="parts" data-group="on">
+      <p id="preview" class="preview">Reading is easier when letters have room.</p>
 
-    <div class="setting">
-      <label for="size">Text size</label>
-      <div class="row">
-        <input id="size" type="range" min="16" max="32" step="2">
-        <output id="size-out" for="size"></output>
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="bigText">
+          <span>Bigger text</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+        <div class="detail row" data-when="bigText">
+          <input id="size" type="range" min="16" max="32" step="2" aria-label="Text size">
+          <output id="size-out" for="size"></output>
+        </div>
+      </div>
+
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="spaced">
+          <span>Spacing</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+        <fieldset class="detail choices" data-when="spaced">
+          <legend class="sr-only">How much spacing</legend>
+          <label><input type="radio" name="spacing" value="wide"> Wide</label>
+          <label><input type="radio" name="spacing" value="wider"> Wider</label>
+        </fieldset>
+      </div>
+
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="fontOn">
+          <span>Font</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+        <div class="detail" data-when="fontOn">
+          <select id="font" aria-label="Font">
+            <option value="verdana">Verdana</option>
+            <option value="arial">Arial</option>
+            <option value="comic">Comic Sans</option>
+            <option value="opendyslexic">OpenDyslexic</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="tintOn">
+          <span>Background</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+        <fieldset class="detail swatches" data-when="tintOn">
+          <legend class="sr-only">Background colour</legend>
+          <label><input type="radio" name="tint" value="cream"><span class="dot" data-tint="cream"></span>Cream</label>
+          <label><input type="radio" name="tint" value="peach"><span class="dot" data-tint="peach"></span>Peach</label>
+          <label><input type="radio" name="tint" value="yellow"><span class="dot" data-tint="yellow"></span>Yellow</label>
+          <label><input type="radio" name="tint" value="mint"><span class="dot" data-tint="mint"></span>Mint</label>
+          <label><input type="radio" name="tint" value="dark"><span class="dot" data-tint="dark"></span>Dark</label>
+        </fieldset>
+      </div>
+
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="shortLines">
+          <span>Short lines</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+      </div>
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="noItalics">
+          <span>No italics</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+      </div>
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="leftAlign">
+          <span>Left-align text</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+      </div>
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="calm">
+          <span>Stop animations</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
       </div>
     </div>
+  </section>
 
-    <fieldset class="setting">
-      <legend>Spacing</legend>
-      <div class="choices">
-        <label><input type="radio" name="spacing" value="normal"> Normal</label>
-        <label><input type="radio" name="spacing" value="wide"> Wide</label>
-        <label><input type="radio" name="spacing" value="wider"> Wider</label>
+  <section class="group" aria-labelledby="g-read">
+    <button class="switch main" type="button" role="switch" data-key="reader" id="g-read">
+      <span>Read-aloud</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+    </button>
+
+    <div class="parts" data-when="reader">
+      <p class="tip">Select text and press ▶ on the page, or press ▶ and click a paragraph.</p>
+
+      <div class="detail-block">
+        <label for="rate">Speed</label>
+        <div class="row">
+          <input id="rate" type="range" min="0.5" max="2" step="0.1">
+          <output id="rate-out" for="rate"></output>
+        </div>
       </div>
-    </fieldset>
 
-    <div class="setting">
-      <label for="font">Font</label>
-      <select id="font">
-        <option value="verdana">Verdana</option>
-        <option value="arial">Arial</option>
-        <option value="opendyslexic">OpenDyslexic</option>
-        <option value="page">Page font</option>
-      </select>
+      <div class="detail-block">
+        <label for="voice">Voice</label>
+        <div class="row">
+          <select id="voice"><option value="">Automatic</option></select>
+          <button id="test-voice" class="small-button" type="button">Test</button>
+        </div>
+      </div>
+
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="highlight">
+          <span>Highlight sentence</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+      </div>
+      <div class="part">
+        <button class="switch" type="button" role="switch" data-key="follow">
+          <span>Follow along</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        </button>
+      </div>
     </div>
+  </section>
 
-    <fieldset class="setting">
-      <legend>Background</legend>
-      <div class="swatches">
-        <label><input type="radio" name="tint" value="none"><span class="dot" data-tint="none"></span>Page</label>
-        <label><input type="radio" name="tint" value="cream"><span class="dot" data-tint="cream"></span>Cream</label>
-        <label><input type="radio" name="tint" value="peach"><span class="dot" data-tint="peach"></span>Peach</label>
-        <label><input type="radio" name="tint" value="yellow"><span class="dot" data-tint="yellow"></span>Yellow</label>
-        <label><input type="radio" name="tint" value="mint"><span class="dot" data-tint="mint"></span>Mint</label>
-        <label><input type="radio" name="tint" value="dark"><span class="dot" data-tint="dark"></span>Dark</label>
-      </div>
-    </fieldset>
-
-    <label class="check"><input id="shortLines" type="checkbox"> Short lines</label>
-  </main>
+  <section class="group" aria-labelledby="g-ruler">
+    <button class="switch main" type="button" role="switch" data-key="ruler" id="g-ruler">
+      <span>Reading ruler</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+    </button>
+  </section>
 
   <!-- Messages like "Reload this page" appear here and are read aloud by screen readers. -->
   <p id="status" class="status" role="status" aria-live="polite"></p>

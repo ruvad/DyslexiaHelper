@@ -1,48 +1,64 @@
 // Dyslexia Helper: the settings, and how they turn into page styles.
 //
-// Used in three places: the popup, content.js (inside every web page)
+// Used in three places: the popup, the page scripts (content.js and friends)
 // and tests/tests.html. That's why this file has no chrome.* and no
 // document: only plain data and pure functions, so the tests can check them.
 
 /** The key the settings are saved under in chrome.storage.sync. */
 const SETTINGS_KEY = "settings";
 
-/** What a brand-new user gets. */
+/** What a brand-new user gets. Every part has its own on/off switch. */
 const DEFAULT_SETTINGS = Object.freeze({
-  on: false,         // easy-read mode switched on?
-  size: 20,          // text size in px
-  spacing: "wide",   // a key of SPACINGS
-  font: "verdana",   // a key of FONTS
-  tint: "cream",     // a key of TINTS
-  shortLines: true   // keep lines to about 60 characters
+  // Easy-read: the main switch, then each part
+  on: false,
+  bigText: true,     size: 20,          // text size in px
+  spaced: true,      spacing: "wide",   // a key of SPACINGS
+  fontOn: true,      font: "verdana",   // a key of FONTS
+  tintOn: true,      tint: "cream",     // a key of TINTS
+  shortLines: true,                     // lines of about 60 characters
+  noItalics: true,                      // slanted text becomes upright bold
+  leftAlign: true,                      // no justified text
+  calm: false,                          // stop animations and moving things
+
+  // Read-aloud
+  reader: true,      // show the player on pages
+  rate: 1,           // speed, 0.5 to 2
+  voice: "",         // a voice's id (voiceURI); "" = the browser's choice
+  highlight: true,   // highlight the sentence being read
+  follow: true,      // scroll so the sentence stays in view
+
+  // Extras
+  ruler: false       // reading ruler: a clear band follows the mouse
 });
 
 const SIZE_MIN = 16;
 const SIZE_MAX = 32;
 const SIZE_STEP = 2;
 
+const RATE_MIN = 0.5;
+const RATE_MAX = 2;
+const RATE_STEP = 0.1;
+
 /**
- * Spacing presets. Letter, word and line spacing grow together on purpose:
+ * Spacing levels. Letter, word and line spacing grow together on purpose:
  * wider letters without wider words made reading slower in a study with
  * 128 children (Galliussi et al., 2020).
  */
 const SPACINGS = Object.freeze({
-  normal: { letter: "0em",    word: "0em",    line: "1.5" },
-  wide:   { letter: "0.06em", word: "0.16em", line: "1.8" },
-  wider:  { letter: "0.12em", word: "0.32em", line: "2.1" }
+  wide:  { letter: "0.06em", word: "0.16em", line: "1.8" },
+  wider: { letter: "0.12em", word: "0.32em", line: "2.1" }
 });
 
-/** Font choices. null means "keep the page's own font". */
+/** Font choices (used when the Font part is on). */
 const FONTS = Object.freeze({
   verdana:      '"Verdana", "DejaVu Sans", sans-serif',
   arial:        '"Arial", "Helvetica", sans-serif',
-  opendyslexic: '"DH OpenDyslexic", "Verdana", sans-serif',
-  page:         null
+  comic:        '"Comic Sans MS", "Comic Neue", "Verdana", sans-serif',
+  opendyslexic: '"DH OpenDyslexic", "Verdana", sans-serif'
 });
 
-/** Background tints. null means "keep the page's own colours". */
+/** Background tints (used when the Background part is on). */
 const TINTS = Object.freeze({
-  none:   null,
   cream:  { bg: "#fbf5e6", text: "#222222", link: "#1d4f91" },
   peach:  { bg: "#fde8d7", text: "#222222", link: "#1d4f91" },
   yellow: { bg: "#fff7c2", text: "#222222", link: "#1d4f91" },
@@ -56,6 +72,15 @@ const STYLE_VARS = Object.freeze([
   "--dh-font", "--dh-bg", "--dh-text", "--dh-link"
 ]);
 
+/** The on/off settings, so normalizeSettings can treat them all the same way. */
+const SWITCHES = Object.freeze([
+  "on", "bigText", "spaced", "fontOn", "tintOn", "shortLines", "noItalics",
+  "leftAlign", "calm", "reader", "highlight", "follow", "ruler"
+]);
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+
 /**
  * Takes whatever came out of storage (maybe nothing, maybe an old or broken
  * object) and returns complete, valid settings. Unknown values fall back to
@@ -65,23 +90,33 @@ function normalizeSettings(raw) {
   const s = { ...DEFAULT_SETTINGS };
   if (!raw || typeof raw !== "object") return s;
 
-  if (typeof raw.on === "boolean") s.on = raw.on;
-  if (typeof raw.shortLines === "boolean") s.shortLines = raw.shortLines;
-
-  if (typeof raw.size === "number" && Number.isFinite(raw.size)) {
-    const stepped = Math.round(raw.size / SIZE_STEP) * SIZE_STEP;
-    s.size = Math.min(SIZE_MAX, Math.max(SIZE_MIN, stepped));
+  for (const key of SWITCHES) {
+    if (typeof raw[key] === "boolean") s[key] = raw[key];
   }
+
+  if (isNumber(raw.size)) {
+    s.size = clamp(Math.round(raw.size / SIZE_STEP) * SIZE_STEP, SIZE_MIN, SIZE_MAX);
+  }
+  if (isNumber(raw.rate)) {
+    s.rate = clamp(Math.round(raw.rate / RATE_STEP) * RATE_STEP, RATE_MIN, RATE_MAX);
+    s.rate = Math.round(s.rate * 10) / 10;   // 1.1, not 1.1000000000000001
+  }
+  if (typeof raw.voice === "string" && raw.voice.length <= 300) s.voice = raw.voice;
 
   if (Object.hasOwn(SPACINGS, raw.spacing)) s.spacing = raw.spacing;
   if (Object.hasOwn(FONTS, raw.font)) s.font = raw.font;
   if (Object.hasOwn(TINTS, raw.tint)) s.tint = raw.tint;
+
+  // Settings saved by version 0.1 used choices instead of switches.
+  if (raw.spacing === "normal") s.spaced = false;
+  if (raw.font === "page") s.fontOn = false;
+  if (raw.tint === "none") s.tintOn = false;
   return s;
 }
 
 /**
  * Turns settings into what the page needs:
- *  - flags: words for the data-dh attribute on <html> ("on", "font", "tint", "short")
+ *  - flags: words for the data-dh attribute on <html>, one per part that is on
  *  - vars:  CSS variables for easy-read.css ("--dh-size": "20px", ...)
  * When easy-read is off, both are empty and the page is left alone.
  */
@@ -89,29 +124,50 @@ function easyReadStyle(settings) {
   const s = normalizeSettings(settings);
   if (!s.on) return { flags: [], vars: {} };
 
-  const spacing = SPACINGS[s.spacing];
   const flags = ["on"];
-  const vars = {
-    "--dh-size": s.size + "px",
-    "--dh-letter": spacing.letter,
-    "--dh-word": spacing.word,
-    "--dh-line": spacing.line,
-    "--dh-width": s.shortLines ? "60ch" : "none"
-  };
+  const vars = {};
 
-  if (FONTS[s.font]) {
+  if (s.bigText) {
+    flags.push("size");
+    vars["--dh-size"] = s.size + "px";
+  }
+  if (s.spaced) {
+    const spacing = SPACINGS[s.spacing];
+    flags.push("spacing");
+    vars["--dh-letter"] = spacing.letter;
+    vars["--dh-word"] = spacing.word;
+    vars["--dh-line"] = spacing.line;
+  }
+  if (s.fontOn) {
     flags.push("font");
     vars["--dh-font"] = FONTS[s.font];
   }
-
-  const tint = TINTS[s.tint];
-  if (tint) {
+  if (s.tintOn) {
+    const tint = TINTS[s.tint];
     flags.push("tint");
     vars["--dh-bg"] = tint.bg;
     vars["--dh-text"] = tint.text;
     vars["--dh-link"] = tint.link;
   }
-
-  if (s.shortLines) flags.push("short");
+  if (s.shortLines) {
+    flags.push("short");
+    vars["--dh-width"] = "60ch";
+  }
+  if (s.noItalics) flags.push("upright");
+  if (s.leftAlign) flags.push("left");
+  if (s.calm) flags.push("calm");
   return { flags, vars };
+}
+
+/** "1.2×": the speed as the player and the popup show it. */
+function rateLabel(rate) {
+  return rate.toFixed(1) + "×";
+}
+
+/** How tall the reading ruler's clear band is, in px: about one and a half lines. */
+function rulerBand(settings) {
+  const s = normalizeSettings(settings);
+  const size = s.on && s.bigText ? s.size : 18;
+  const line = s.on && s.spaced ? parseFloat(SPACINGS[s.spacing].line) : 1.5;
+  return Math.round(size * line * 1.5);
 }

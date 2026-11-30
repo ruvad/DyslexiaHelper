@@ -1,9 +1,13 @@
 // Dyslexia Helper: runs inside every web page (a "content script").
 //
-// Its only job: read the saved settings and mark the page's <html> element,
-// e.g. <html data-dh="on font tint short" style="--dh-size: 20px; ...">.
-// easy-read.css does the actual restyling; it only reacts to those marks.
-// settings.js runs first (see manifest.json), so its functions exist here.
+// It reads the saved settings and hands them to the three parts:
+//  - easy-read: marks the page's <html> element, e.g.
+//    <html data-dh="on size spacing font tint ..." style="--dh-size: 20px; ...">
+//    and easy-read.css does the actual restyling,
+//  - read-aloud (read-aloud.js): the player,
+//  - the reading ruler (ruler.js).
+// settings.js, sentences.js, reading.js, read-aloud.js and ruler.js run
+// before this file (see manifest.json), so their functions exist here.
 
 /** Puts the marks on <html>, or removes them when easy-read is off. */
 function applyEasyRead(settings) {
@@ -18,17 +22,29 @@ function applyEasyRead(settings) {
   else root.removeAttribute("data-dh");
 }
 
+/** Runs fn now if the page has a <body>, otherwise as soon as it has one. */
+function whenBodyReady(fn) {
+  if (document.body) fn();
+  else document.addEventListener("DOMContentLoaded", fn, { once: true });
+}
+
 let currentSettings = null;
 
-function useSettings(settings) {
+function useSettings(saved) {
+  const settings = normalizeSettings(saved);
   currentSettings = settings;
   applyEasyRead(settings);
+  whenBodyReady(() => {
+    readAloudUpdate(currentSettings);
+    rulerUpdate(currentSettings);
+  });
 }
 
 // 1. On page load: read the saved settings once.
 chrome.storage.sync.get(SETTINGS_KEY).then((saved) => useSettings(saved[SETTINGS_KEY]));
 
-// 2. Live: when the popup saves a change, every open page hears it here.
+// 2. Live: when the popup (or the player's speed buttons) saves a change,
+//    every open page hears it here.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && changes[SETTINGS_KEY]) useSettings(changes[SETTINGS_KEY].newValue);
 });
@@ -50,7 +66,7 @@ if (document.documentElement) {
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-dh", "style"] });
 }
 
-// 4. The popup asks "are you here?" to know if this page can be restyled.
+// 4. The popup asks "are you here?" to know if this page can be changed.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message && message.type === "ping") sendResponse({ ok: true });
 });

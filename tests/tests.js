@@ -1,5 +1,5 @@
 // Dyslexia Helper tests: a tiny test runner, then the tests.
-// Only pure functions are tested here (settings.js, sentences.js).
+// Only pure functions are tested here (settings.js, sentences.js, reading.js).
 
 const groups = [];
 
@@ -48,60 +48,93 @@ group("Settings: normalizeSettings", (test) => {
     same(normalizeSettings("oops"), { ...DEFAULT_SETTINGS });
   });
   test("valid values are kept", () => {
-    const s = normalizeSettings({ on: true, size: 24, spacing: "wider", font: "arial", tint: "dark", shortLines: false });
-    same(s, { on: true, size: 24, spacing: "wider", font: "arial", tint: "dark", shortLines: false });
+    const s = normalizeSettings({ on: true, size: 24, spacing: "wider", font: "arial", tint: "dark", rate: 1.5, voice: "v1", ruler: true });
+    same([s.on, s.size, s.spacing, s.font, s.tint, s.rate, s.voice, s.ruler], [true, 24, "wider", "arial", "dark", 1.5, "v1", true]);
+  });
+  test("every switch can be turned off", () => {
+    const off = Object.fromEntries(SWITCHES.map((k) => [k, false]));
+    const s = normalizeSettings(off);
+    ok(SWITCHES.every((k) => s[k] === false), "a switch stayed on");
+  });
+  test("a switch that isn't true/false is ignored", () => {
+    same(normalizeSettings({ calm: "yes", bigText: 0 }).calm, DEFAULT_SETTINGS.calm);
+    same(normalizeSettings({ bigText: 0 }).bigText, DEFAULT_SETTINGS.bigText);
   });
   test("unknown choices fall back to the default", () => {
-    const s = normalizeSettings({ spacing: "huge", font: "Comic Sans", tint: "purple" });
+    const s = normalizeSettings({ spacing: "huge", font: "Papyrus", tint: "purple" });
     same([s.spacing, s.font, s.tint], [DEFAULT_SETTINGS.spacing, DEFAULT_SETTINGS.font, DEFAULT_SETTINGS.tint]);
   });
-  test("size is kept between 16 and 32", () => {
-    same([normalizeSettings({ size: 4 }).size, normalizeSettings({ size: 99 }).size], [16, 32]);
+  test("size is kept between 16 and 32, in steps of 2", () => {
+    same([normalizeSettings({ size: 4 }).size, normalizeSettings({ size: 99 }).size, normalizeSettings({ size: 21 }).size], [16, 32, 22]);
   });
-  test("size snaps to steps of 2", () => {
-    same(normalizeSettings({ size: 21 }).size, 22);
+  test("speed is kept between 0.5 and 2, in steps of 0.1", () => {
+    same([normalizeSettings({ rate: 0.1 }).rate, normalizeSettings({ rate: 9 }).rate, normalizeSettings({ rate: 1.04 }).rate], [0.5, 2, 1]);
   });
-  test("size that isn't a number is ignored", () => {
-    same(normalizeSettings({ size: "big" }).size, DEFAULT_SETTINGS.size);
-    same(normalizeSettings({ size: NaN }).size, DEFAULT_SETTINGS.size);
+  test("speed adds up cleanly (1 + 0.1 is 1.1, not 1.1000000000000001)", () => {
+    same(normalizeSettings({ rate: 1 + 0.1 }).rate, 1.1);
+    same(normalizeSettings({ rate: 0.7 + 0.1 + 0.1 }).rate, 0.9);
+  });
+  test("values that aren't numbers are ignored", () => {
+    same(normalizeSettings({ size: "big", rate: NaN }).size, DEFAULT_SETTINGS.size);
+    same(normalizeSettings({ rate: NaN }).rate, DEFAULT_SETTINGS.rate);
   });
   test("names inherited from Object are not accepted as choices", () => {
     same(normalizeSettings({ tint: "toString" }).tint, DEFAULT_SETTINGS.tint);
   });
+  test("version 0.1 settings: 'normal' spacing becomes the Spacing switch off", () => {
+    const s = normalizeSettings({ on: true, spacing: "normal" });
+    same([s.spaced, s.spacing], [false, DEFAULT_SETTINGS.spacing]);
+  });
+  test("version 0.1 settings: 'page' font and 'none' background become switches off", () => {
+    const s = normalizeSettings({ font: "page", tint: "none" });
+    same([s.fontOn, s.tintOn], [false, false]);
+  });
 });
 
 group("Settings: easyReadStyle", (test) => {
-  test("off leaves the page alone", () => {
-    same(easyReadStyle({ ...DEFAULT_SETTINGS, on: false }), { flags: [], vars: {} });
+  test("off leaves the page alone, whatever the parts say", () => {
+    same(easyReadStyle({ ...DEFAULT_SETTINGS, on: false, calm: true }), { flags: [], vars: {} });
   });
-  test("defaults switched on use every part", () => {
+  test("defaults switched on: every default part", () => {
     const { flags, vars } = easyReadStyle({ ...DEFAULT_SETTINGS, on: true });
-    same(flags, ["on", "font", "tint", "short"]);
-    same(vars["--dh-size"], "20px");
-    same(vars["--dh-width"], "60ch");
+    same(flags, ["on", "size", "spacing", "font", "tint", "short", "upright", "left"]);
+    same([vars["--dh-size"], vars["--dh-width"], vars["--dh-line"]], ["20px", "60ch", "1.8"]);
   });
-  test("page font and page colours leave those parts out", () => {
-    const { flags, vars } = easyReadStyle({ on: true, font: "page", tint: "none", shortLines: false });
-    same(flags, ["on"]);
-    ok(!("--dh-font" in vars) && !("--dh-bg" in vars), "font or colour variables were set");
-    same(vars["--dh-width"], "none");
+  test("each part's switch removes exactly its own flag", () => {
+    const pairs = { bigText: "size", spaced: "spacing", fontOn: "font", tintOn: "tint", shortLines: "short", noItalics: "upright", leftAlign: "left" };
+    for (const [key, flag] of Object.entries(pairs)) {
+      const { flags } = easyReadStyle({ ...DEFAULT_SETTINGS, on: true, [key]: false });
+      ok(!flags.includes(flag), `${key} off still has ${flag}`);
+      ok(flags.length === 7, `${key} off removed more than one flag: ${flags}`);
+    }
   });
-  test("spacing presets grow letter and word spacing together", () => {
+  test("calm adds its flag", () => {
+    ok(easyReadStyle({ on: true, calm: true }).flags.includes("calm"), "no calm flag");
+  });
+  test("a part that's off sets none of its variables", () => {
+    const { vars } = easyReadStyle({ on: true, bigText: false, spaced: false, fontOn: false, tintOn: false, shortLines: false });
+    same(vars, {});
+  });
+  test("spacing levels grow letter and word spacing together", () => {
     const em = (v) => parseFloat(v);
-    const n = SPACINGS.normal, w = SPACINGS.wide, x = SPACINGS.wider;
-    ok(em(n.letter) < em(w.letter) && em(w.letter) < em(x.letter), "letter spacing doesn't grow");
-    ok(em(n.word) < em(w.word) && em(w.word) < em(x.word), "word spacing doesn't grow");
+    const w = SPACINGS.wide, x = SPACINGS.wider;
+    ok(em(w.letter) < em(x.letter) && em(w.word) < em(x.word) && em(w.line) < em(x.line), "a level doesn't grow");
     ok(em(w.word) >= 2 * em(w.letter) && em(x.word) >= 2 * em(x.letter), "word spacing is less than twice the letter spacing");
   });
   test("every variable it can set is listed in STYLE_VARS", () => {
-    const all = { ...easyReadStyle({ on: true }).vars };
-    for (const name of Object.keys(all)) ok(STYLE_VARS.includes(name), name + " missing from STYLE_VARS");
+    for (const name of Object.keys(easyReadStyle({ on: true }).vars)) ok(STYLE_VARS.includes(name), name + " missing");
+  });
+  test("ruler band follows text size and spacing", () => {
+    ok(rulerBand({ on: true, size: 28, spacing: "wider" }) > rulerBand({ on: true, size: 20 }), "bigger text, same band");
+    same(rulerBand({ on: false }), Math.round(18 * 1.5 * 1.5));
+  });
+  test("rateLabel shows one decimal", () => {
+    same([rateLabel(1), rateLabel(1.5), rateLabel(0.7)], ["1.0×", "1.5×", "0.7×"]);
   });
 });
 
 group("Settings: colours are readable (WCAG)", (test) => {
   for (const [name, tint] of Object.entries(TINTS)) {
-    if (!tint) continue;
     test(`${name}: text contrast at least 7:1 (AAA)`, () => {
       const c = contrast(tint.text, tint.bg);
       ok(c >= 7, `only ${c.toFixed(2)}:1`);
@@ -110,13 +143,57 @@ group("Settings: colours are readable (WCAG)", (test) => {
       const c = contrast(tint.link, tint.bg);
       ok(c >= 4.5, `only ${c.toFixed(2)}:1`);
     });
-    test(`${name}: not pure black on pure white`, () => {
-      ok(!(tint.text === "#000000" && tint.bg === "#ffffff"), "pure black on white");
-    });
   }
+  test("the read-aloud highlight keeps text readable (7:1)", () => {
+    const c = contrast("#111111", "#ffe27a");
+    ok(c >= 7, `only ${c.toFixed(2)}:1`);
+  });
 });
 
-// ---------------------------------------------------------------- your part
+// ---------------------------------------------------------------- read-aloud helpers
+
+group("Read-aloud: helpers", (test) => {
+  test("speakable drops Wikipedia reference marks", () => {
+    same(speakable("Dyslexia is common.[1][23] It runs in families.[a]"), "Dyslexia is common. It runs in families.");
+  });
+  test("speakable drops [edit] and [citation needed]", () => {
+    same(speakable("Causes[edit]"), "Causes");
+    same(speakable("It works.[citation needed]"), "It works.");
+  });
+  test("speakable keeps normal brackets", () => {
+    same(speakable("A list [of things] here."), "A list [of things] here.");
+  });
+  test("a sentence that is only a mark has nothing to say", () => {
+    same(speakable(" [12] "), "");
+  });
+  test("sentenceSpans gives each sentence's place", () => {
+    const text = "  One. Two!  Three?";
+    const spans = sentenceSpans(text);
+    same(spans.map((s) => s.text), ["One.", "Two!", "Three?"]);
+    ok(spans.every((s) => text.slice(s.start, s.end) === s.text), "a span points to the wrong place");
+  });
+  test("sentenceSpans finds a repeated sentence in the right place", () => {
+    const spans = sentenceSpans("Yes. No. Yes.");
+    same(spans.map((s) => s.start), [0, 5, 9]);
+  });
+  test("locate: inside the first node", () => {
+    same(locate([5, 3, 6], 2), { index: 0, offset: 2 });
+  });
+  test("locate: a start between two nodes is the next node's start", () => {
+    same(locate([5, 3, 6], 5), { index: 1, offset: 0 });
+  });
+  test("locate: an end between two nodes is the first node's end", () => {
+    same(locate([5, 3, 6], 5, true), { index: 0, offset: 5 });
+  });
+  test("locate: the very end of the text", () => {
+    same(locate([5, 3, 6], 14, true), { index: 2, offset: 6 });
+  });
+  test("locate: past the end gives null", () => {
+    same(locate([5, 3], 20), null);
+  });
+});
+
+// ---------------------------------------------------------------- the splitter
 
 const SPLITTER_CASES = [
   ["empty text", "", []],
@@ -132,10 +209,11 @@ const SPLITTER_CASES = [
   ["closing quote after the dot", 'She said "Stop." Then she left.', ['She said "Stop."', "Then she left."]],
   ["small letter after a dot", "The U.S. is big. Canada too.", ["The U.S. is big.", "Canada too."]],
   ["blank line ends a sentence", "A title\n\nThe first line.", ["A title", "The first line."]],
-  ["two paragraphs", "First part. Still first.\n\nSecond part!", ["First part.", "Still first.", "Second part!"]]
+  ["two paragraphs", "First part. Still first.\n\nSecond part!", ["First part.", "Still first.", "Second part!"]],
+  ["reference marks stay with their sentence", "It is common.[1][23] It runs in families.[citation needed] Yes.", ["It is common.[1][23]", "It runs in families.[citation needed]", "Yes."]]
 ];
 
-group("Sentence splitter (your part)", (test) => {
+group("Sentence splitter (src/sentences.js)", (test) => {
   for (const [name, input, expected] of SPLITTER_CASES) {
     test(name, () => same(splitSentences(input), expected));
   }

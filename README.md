@@ -2,19 +2,32 @@
 
 A Chrome extension that helps high-school students with dyslexia read long web
 articles for school research. One switch turns any page into an easy-read page,
-and read-aloud (in progress) reads it to you, one sentence at a time.
+and read-aloud reads it to you, one sentence at a time.
 
 ## What it does
 
-- **Easy-read mode** on any website: bigger text, wider letter, word and line
-  spacing, a plain font, a soft background, short lines, no justified text and
-  no italics. Pictures and the page layout stay where they are.
-- **Your settings**: text size, spacing, font (Verdana, Arial, OpenDyslexic or
-  the page's own), background tint, short lines. Changes show on open pages at once.
-- **Read-aloud**: select text or click a paragraph, then play, pause, go back or
-  forward a sentence, and change the speed. *(In progress.)*
+Every part has its own on/off switch in the popup, and changes show on open
+pages at once.
 
-The extension's own popup works with a keyboard and a screen reader, and every
+- **Easy-read** on any website. Pictures and the page layout stay where they are.
+  - Bigger text (16–32 px)
+  - Spacing: wider letters, words and lines, growing together (Wide or Wider)
+  - Font: Verdana, Arial, Comic Sans or OpenDyslexic
+  - Background: cream, peach, yellow, mint or dark
+  - Short lines (about 60 characters)
+  - No italics (emphasis becomes bold)
+  - Left-aligned text (no justified "rivers" of space)
+  - Stop animations
+- **Read-aloud**: a small player on every page. Select text and press ▶, or
+  press ▶ and click a paragraph to read from there to the end (Enter = from the
+  top, Esc = cancel).
+  - Back and forward by sentence, pause, stop, speed 0.5×–2×, a choice of voice
+  - Highlight the sentence being read
+  - Follow along: the page scrolls to keep the sentence in view
+  - Reference marks like [1] are skipped in speech
+- **Reading ruler**: a clear band follows the mouse and dims the rest of the page.
+
+The popup and the player work with a keyboard and a screen reader, and every
 background tint passes WCAG contrast checks (text 7:1 or more).
 
 ## Try it
@@ -58,9 +71,12 @@ Google account if Chrome sync is on). Nothing is sent anywhere else.
 |---|---|
 | `manifest.json` | Tells Chrome what the extension is and which files to run |
 | `src/settings.js` | The settings and how they become page styles (pure functions) |
-| `src/content.js` | Runs inside every page: marks `<html>` so the CSS can restyle it |
-| `src/easy-read.css` | The easy-read styles |
+| `src/content.js` | Runs inside every page: marks `<html>` and starts the player and ruler |
+| `src/easy-read.css` | The easy-read styles, one rule group per part |
 | `src/sentences.js` | Splits text into sentences for read-aloud |
+| `src/reading.js` | Pure read-aloud helpers: what to say, where each sentence is |
+| `src/read-aloud.js` | The player: speaks sentence by sentence, highlights, follows |
+| `src/ruler.js` | The reading ruler |
 | `popup/` | The toolbar popup with the settings |
 | `tests/tests.html` | Open it in Chrome to run the tests |
 | `fonts/` | OpenDyslexic, under the SIL Open Font License (`fonts/OFL.txt`) |

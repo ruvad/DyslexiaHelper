@@ -1,9 +1,12 @@
 /* Dyslexia Helper: the easy-read styles.
 
    Chrome adds this file to every page, but nothing here does anything until
-   content.js puts data-dh="on ..." on <html>. The words in data-dh switch
-   the parts on:  on = spacing and size,  font = our font,
-   tint = our colours,  short = short lines.
+   content.js puts data-dh="on ..." on <html>. Each word in data-dh switches
+   one part on:
+     size = bigger text      spacing = letter, word and line spacing
+     font = our font         tint    = our colours
+     short = short lines     upright = no italics
+     left = no justified text        calm = no animations
 
    Every rule needs !important, because the page's own CSS must lose.
    Code, maths, pictures and icons are left alone: changing them breaks them. */
@@ -23,10 +26,10 @@
   font-display: swap;
 }
 
-/* 1. Letter and word spacing on all text.
+/* 1. Spacing: letters and words on all text, line height on reading text.
       Not on code, maths, SVG or icons: icon fonts stop working when their
       letters are spaced out (the icon turns back into a word like "menu"). */
-html[data-dh~="on"] body :not(
+html[data-dh~="spacing"] body :not(
   pre, pre *, code, kbd, samp, svg, svg *, math, math *,
   i:empty, [aria-hidden="true"], [aria-hidden="true"] *,
   [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"]
@@ -34,10 +37,13 @@ html[data-dh~="on"] body :not(
   letter-spacing: var(--dh-letter) !important;
   word-spacing: var(--dh-word) !important;
 }
+html[data-dh~="spacing"] body :is(p, li, dd, dt, blockquote, figcaption, td, th, caption, label, summary) {
+  line-height: var(--dh-line) !important;
+}
 
 /* 1b. Spacing is INHERITED: leaving code and icons out of rule 1 isn't enough,
        they'd still get the spacing from their parent. So reset them. */
-html[data-dh~="on"] body :is(
+html[data-dh~="spacing"] body :is(
   pre, code, kbd, samp, svg, math,
   i:empty, [aria-hidden="true"],
   [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"]
@@ -55,26 +61,29 @@ html[data-dh~="font"] body :not(
   font-family: var(--dh-font) !important;
 }
 
-/* 3. Blocks of reading text: bigger, taller lines, never justified.
-      max(1em, ...) only ever makes text bigger, never smaller. */
-html[data-dh~="on"] body :is(p, li, dd, dt, blockquote, figcaption, td, th, caption, label, summary) {
+/* 3. Bigger reading text. max(1em, ...) only ever makes text bigger, never
+      smaller, so headings keep their own (bigger) size. */
+html[data-dh~="size"] body :is(p, li, dd, dt, blockquote, figcaption, td, th, caption, label, summary) {
   font-size: max(1em, var(--dh-size)) !important;
-  line-height: var(--dh-line) !important;
+}
+
+/* 4. Left-aligned: justified text makes uneven "rivers" of space. */
+html[data-dh~="left"] body :is(p, li, dd, dt, blockquote, figcaption, td, th, caption, summary) {
   text-align: start !important;
 }
 
-/* 4. No italics: slanted letters are harder to read. Emphasis becomes bold. */
-html[data-dh~="on"] body :is(em, i:not(:empty), cite, dfn, var, address) {
+/* 5. No italics: slanted letters are harder to read. Emphasis becomes bold. */
+html[data-dh~="upright"] body :is(em, i:not(:empty), cite, dfn, var, address) {
   font-style: normal !important;
   font-weight: 700 !important;
 }
 
-/* 5. Short lines: about 60 characters, so the eye finds the next line. */
+/* 6. Short lines: about 60 characters, so the eye finds the next line. */
 html[data-dh~="short"] body :is(p, li, dd, blockquote, figcaption) {
   max-width: var(--dh-width) !important;
 }
 
-/* 6. Colours. Every box gets the tint (not "transparent"), so sticky headers
+/* 7. Colours. Every box gets the tint (not "transparent"), so sticky headers
       stay solid and the text behind them doesn't show through.
       :where() keeps this rule weak, so the link rule below wins over it.
       Icons are left alone: many sites draw an icon as a shape filled with
@@ -87,11 +96,35 @@ html[data-dh~="tint"] body {
 html[data-dh~="tint"] body :where(:not(
   img, picture, video, canvas, iframe, svg, svg *, mark,
   input, select, textarea, button, [role="button"],
-  i:empty, [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"]
+  i:empty, [class*="icon"], [class*="Icon"], [class*="material-"], [class^="fa"], [class*=" fa"],
+  dyslexia-helper-player, dyslexia-helper-ruler
 )) {
   background-color: var(--dh-bg) !important;
   color: var(--dh-text) !important;
 }
 html[data-dh~="tint"] body :is(a, a *) {
   color: var(--dh-link) !important;
+}
+
+/* 8. Calm: animations jump straight to their end, transitions are instant.
+      (The same trick the "reduce motion" setting uses.) */
+html[data-dh~="calm"] *,
+html[data-dh~="calm"] *::before,
+html[data-dh~="calm"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* 9. Read-aloud: the sentence being read, and the paragraph under the mouse
+      while you pick where to start. These work with or without easy-read. */
+::highlight(dh-sentence) {
+  background-color: #ffe27a;
+  color: #111111;
+}
+[data-dh-pick] {
+  outline: 3px dashed #1d6b73 !important;
+  outline-offset: 3px !important;
+  cursor: pointer !important;
 }
