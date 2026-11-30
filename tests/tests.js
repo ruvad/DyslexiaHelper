@@ -229,6 +229,249 @@ group("Sentence splitter (src/sentences.js)", (test) => {
   });
 });
 
+// ---------------------------------------------------------------- version 2: modes and voices
+
+group("Settings: modes and voices", (test) => {
+  test("the mode starts as basic", () => {
+    same(normalizeSettings(undefined).mode, "basic");
+  });
+  test("an unknown mode falls back to basic ('full' is an action, not a mode)", () => {
+    same([normalizeSettings({ mode: "full" }).mode, normalizeSettings({ mode: "extra" }).mode], ["basic", "extra"]);
+  });
+  test("extra mode adds the 'extra' flag", () => {
+    ok(easyReadStyle({ on: true, mode: "extra" }).flags.includes("extra"), "no extra flag");
+    ok(!easyReadStyle({ on: true, mode: "basic" }).flags.includes("extra"), "basic has the extra flag");
+  });
+  test("voices keep good entries and drop bad ones", () => {
+    const s = normalizeSettings({ voices: { en: "g-us", ru: "g-ru", "en-US": "x", fr: 5, de: "" } });
+    same(s.voices, { en: "g-us", ru: "g-ru" });
+  });
+  test("every settings object gets its own voices object", () => {
+    const a = normalizeSettings({});
+    a.voices.en = "changed";
+    same(normalizeSettings({}).voices, {});
+    same(DEFAULT_SETTINGS.voices, {});
+  });
+});
+
+const VOICES = [
+  { voiceURI: "ms-david", name: "Microsoft David - English (United States)", lang: "en-US", localService: true },
+  { voiceURI: "g-us", name: "Google US English", lang: "en-US", localService: false },
+  { voiceURI: "g-ru", name: "Google русский", lang: "ru-RU", localService: false },
+  { voiceURI: "ms-irina", name: "Microsoft Irina - Russian (Russia)", lang: "ru-RU", localService: true },
+  { voiceURI: "aria", name: "Microsoft Aria Online (Natural) - English (United States)", lang: "en-US", localService: false }
+];
+
+group("Read-aloud: languages and voices", (test) => {
+  test("a Cyrillic sentence on an English page is Russian", () => {
+    same(sentenceLang("Привет, как дела?", "en"), "ru");
+  });
+  test("a Latin sentence on a Russian page is English", () => {
+    same(sentenceLang("Hello there.", "ru"), "en");
+  });
+  test("Cyrillic on a Ukrainian page stays Ukrainian", () => {
+    same(sentenceLang("Привіт!", "uk-UA"), "uk");
+  });
+  test("no letters: the page's language", () => {
+    same([sentenceLang("3.14", "fr"), sentenceLang("Hi", "en-GB"), sentenceLang("Hi", "")], ["fr", "en", "en"]);
+  });
+  test("automatic picks the best-sounding voice: natural first", () => {
+    same(pickVoice(VOICES, normalizeSettings({}), "en").voiceURI, "aria");
+  });
+  test("the reader's choice for a language wins", () => {
+    same(pickVoice(VOICES, normalizeSettings({ voices: { en: "ms-david" } }), "en").voiceURI, "ms-david");
+  });
+  test("version 0.1's single voice is used only for its own language", () => {
+    const s = normalizeSettings({ voice: "ms-irina" });
+    same([pickVoice(VOICES, s, "ru").voiceURI, pickVoice(VOICES, s, "en").voiceURI], ["ms-irina", "aria"]);
+  });
+  test("no voice for a language gives null", () => {
+    same(pickVoice(VOICES, normalizeSettings({}), "fr"), null);
+  });
+  test("voices are grouped by language, best first", () => {
+    const groups = groupVoices(VOICES);
+    same([...groups.keys()].sort(), ["en", "ru"]);
+    same(groups.get("ru").map((v) => v.voiceURI), ["g-ru", "ms-irina"]);
+  });
+  test("labels say which voices are online", () => {
+    ok(voiceLabel(VOICES[1]).endsWith("online") && voiceLabel(VOICES[0]).endsWith("on this computer"), voiceLabel(VOICES[1]));
+  });
+});
+
+// ---------------------------------------------------------------- version 2: spelling
+
+const FIXTURE_WORDS = `@10
+a about after all and are as at be because been but by can come could day did do does down
+find first for from get go good had has have he her here him his how i if in into is it its
+just know like little long look made make many more my new no not now of on one only or other
+our out over people said see she so some than that the their them then there they're these they
+this time to two up use very was water way ways we were what when which who will with word would
+you your friend phone night light school sad side set note late lot fine fan end box nine three
+can't don't dog from form
+@20
+enough probably woes seed becomes fiend menu bakes bog
+@35
+different interesting definitely thy nit lite purple woos parable
+@40
+probe cant`;
+
+const FIXTURE_INDEX = buildSpellIndex(parseWordList(FIXTURE_WORDS));
+const rankOf = (typed, word) => suggest(FIXTURE_INDEX, typed, 6).words.findIndex((w) => w.word === word) + 1;
+
+group("Spelling: sound codes and distance", (test) => {
+  test("ph sounds like f: phone and fone share a code", () => {
+    ok(soundKeys("phone").includes("FN") && soundKeys("fone").includes("FN"), soundKeys("phone").join());
+  });
+  test("gh can be silent or f: night -> NT, enough -> ANF", () => {
+    ok(soundKeys("night").includes("NT"), soundKeys("night").join());
+    ok(soundKeys("enough").includes("ANF") && soundKeys("enuf").includes("ANF"), soundKeys("enough").join());
+  });
+  test("silent first letters: knight -> NT", () => {
+    ok(soundKeys("knight").includes("NT"), soundKeys("knight").join());
+  });
+  test("sch, tion, soft c, soft g", () => {
+    ok(soundKeys("school").includes("SKL"), "school " + soundKeys("school").join());
+    ok(soundKeys("nation").includes("NXN"), "nation " + soundKeys("nation").join());
+    ok(soundKeys("city").includes("ST"), "city " + soundKeys("city").join());
+    ok(soundKeys("gem").includes("JM"), "gem " + soundKeys("gem").join());
+  });
+  test("-ed can sound like t: walked -> WLKT", () => {
+    ok(soundKeys("walked").includes("WLKT"), soundKeys("walked").join());
+  });
+  test("doubled letters count once, but people keeps both p's", () => {
+    same([soundKeys("different")[0], soundKeys("diffrent")[0]], ["DFRNT", "DFRNT"]);
+    same(soundKeys("people")[0], "PPL");
+  });
+  test("spelled the way it sounds: phone -> fone, night -> nite", () => {
+    same([spellNormal("phone"), spellNormal("night"), spellNormal("school"), spellNormal("which")], ["fone", "nite", "skool", "wikh"]);
+  });
+  test("silent letters: would -> wud, neighbour -> naybour, listen -> lisen", () => {
+    same([spellNormal("would"), spellNormal("neighbour"), spellNormal("listen")], ["wud", "naybour", "lisen"]);
+  });
+  test("swapped neighbours cost less than one wrong letter: teh -> the", () => {
+    same(editCost("teh", "the"), SWAP_COST);
+    ok(SWAP_COST < 0.5, "a swap should be cheaper than a mirror letter");
+  });
+  test("a missing silent e is cheap: becaus -> because", () => {
+    same(editCost("becaus", "because"), 0.25);
+  });
+  test("mirror letters cost half: bog -> dog", () => {
+    same(editCost("bog", "dog"), 0.5);
+  });
+  test("a doubled letter costs little: begining -> beginning", () => {
+    same(editCost("begining", "beginning"), 0.4);
+  });
+  test("the same word costs 0, and the limit stops early", () => {
+    same([editCost("word", "word"), editCost("a", "elephant", 1)], [0, Infinity]);
+  });
+});
+
+group("Spelling: suggestions", (test) => {
+  const top1 = { becos: "because", frend: "friend", peple: "people", wen: "when", wich: "which",
+    diffrent: "different", definately: "definitely", skool: "school", becuase: "because" };
+  const top3 = { sed: "said", wos: "was", thay: "they", enuf: "enough", fone: "phone", nite: "night",
+    probly: "probably", teh: "the" };
+  for (const [typed, word] of Object.entries(top1)) {
+    test(`${typed} -> ${word} (first)`, () => { const r = rankOf(typed, word); ok(r === 1, `rank ${r || "not found"}`); });
+  }
+  for (const [typed, word] of Object.entries(top3)) {
+    test(`${typed} -> ${word} (top 3)`, () => { const r = rankOf(typed, word); ok(r >= 1 && r <= 3, `rank ${r || "not found"}`); });
+  }
+  test("a real word shows words that sound the same: their -> there, they're", () => {
+    const result = suggest(FIXTURE_INDEX, "their");
+    ok(result.isWord, "their isn't a word?");
+    const words = result.words.map((w) => w.word);
+    ok(words.includes("there") && words.includes("they're"), words.join());
+  });
+  test("a missing apostrophe comes first: cant -> can't, dont -> don't", () => {
+    same([rankOf("cant", "can't"), rankOf("dont", "don't")], [1, 1]);
+  });
+  test("a real word offers mirror and swap mix-ups: bog -> dog, form -> from", () => {
+    ok(rankOf("bog", "dog") >= 1 && rankOf("form", "from") >= 1, `dog ${rankOf("bog", "dog")}, from ${rankOf("form", "from")}`);
+  });
+  test("rare words with a doubled vowel don't beat common ones: wos -> was before woos", () => {
+    ok(rankOf("wos", "was") < rankOf("wos", "woos") || rankOf("wos", "woos") === 0, `was ${rankOf("wos", "was")}, woos ${rankOf("wos", "woos")}`);
+  });
+  test("nothing typed gives nothing", () => {
+    same(suggest(FIXTURE_INDEX, "  "), { isWord: false, words: [] });
+  });
+  test("firstWord and matchCase", () => {
+    same([firstWord("  becos, I said"), firstWord("123"), matchCase("Becos", "because"), matchCase("BECOS", "because")],
+      ["becos", "", "Because", "BECAUSE"]);
+  });
+  test("the word list format is read with its levels", () => {
+    same(parseWordList("# note\n@10\nthe\n@35\nzebra\n"), [{ word: "the", level: 10 }, { word: "zebra", level: 35 }]);
+  });
+});
+
+// ---------------------------------------------------------------- version 2: speed test
+
+group("Speed test: the maths", (test) => {
+  test("countWords counts words with ' and - inside as one", () => {
+    same(countWords("Hello, world! It's 3 o'clock, well-known."), 6);
+  });
+  test("words per minute", () => {
+    same([wordsPerMinute(120, 60000), wordsPerMinute(100, 30000), wordsPerMinute(100, 0)], [120, 200, 0]);
+  });
+  test("shuffled keeps every item and can be made repeatable", () => {
+    let seed = 1;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const a = shuffled([1, 2, 3, 4, 5], random);
+    same([...a].sort(), [1, 2, 3, 4, 5]);
+    seed = 1;
+    same(shuffled([1, 2, 3, 4, 5], random), a);
+  });
+  test("the looks: plain is no easy-read, wider adds spacing and size", () => {
+    same(lookSettings("plain", {}), null);
+    const wider = lookSettings("wider", { size: 20 });
+    same([wider.spacing, wider.size, wider.on], ["wider", 22, true]);
+    same(lookSettings("wider", { size: 32 }).size, 32);
+  });
+  test("another font: OpenDyslexic, or Verdana if OpenDyslexic is already yours", () => {
+    same([lookSettings("font", { font: "arial" }).font, lookSettings("font", { font: "opendyslexic" }).font], ["opendyslexic", "verdana"]);
+  });
+  test("one round each: a first impression, best = fastest with a right answer", () => {
+    const r = summarize([
+      { look: "plain", wpm: 150, correct: true }, { look: "yours", wpm: 190, correct: true },
+      { look: "wider", wpm: 230, correct: false }, { look: "font", wpm: 170, correct: true }]);
+    same([r.best, r.verdict], ["yours", "one-round"]);
+  });
+  test("skimming doesn't count", () => {
+    const r = summarize([{ look: "plain", wpm: 900, correct: true }, { look: "yours", wpm: 180, correct: true }]);
+    same(r.best, "yours");
+  });
+  test("two rounds that don't overlap: clear", () => {
+    const r = summarize([
+      { look: "yours", wpm: 200, correct: true }, { look: "yours", wpm: 210, correct: true },
+      { look: "plain", wpm: 160, correct: true }, { look: "plain", wpm: 170, correct: true }]);
+    same([r.best, r.verdict], ["yours", "clear"]);
+  });
+  test("two rounds that overlap: too close to call", () => {
+    const r = summarize([
+      { look: "yours", wpm: 200, correct: true }, { look: "yours", wpm: 160, correct: true },
+      { look: "plain", wpm: 170, correct: true }, { look: "plain", wpm: 175, correct: true }]);
+    same(r.verdict, "too-close");
+  });
+  test("nothing counts: none; one look counts: single", () => {
+    same(summarize([{ look: "plain", wpm: 150, correct: false }]).verdict, "none");
+    same(summarize([{ look: "plain", wpm: 150, correct: true }, { look: "yours", wpm: 150, correct: false }]).verdict, "single");
+  });
+});
+
+group("Speed test: the passages", (test) => {
+  test("eight passages with different ids", () => {
+    same([PASSAGES.length, new Set(PASSAGES.map((p) => p.id)).size], [8, 8]);
+  });
+  test("each passage has 100 to 135 words, and they are within 25 words of each other", () => {
+    const counts = PASSAGES.map((p) => countWords(p.text));
+    ok(counts.every((n) => n >= 100 && n <= 135), counts.join(", "));
+    ok(Math.max(...counts) - Math.min(...counts) <= 25, counts.join(", "));
+  });
+  test("each question has three different options", () => {
+    ok(PASSAGES.every((p) => p.question.endsWith("?") && p.options.length === 3 && new Set(p.options).size === 3), "bad question");
+  });
+});
+
 // ---------------------------------------------------------------- show results
 
 const lines = [];

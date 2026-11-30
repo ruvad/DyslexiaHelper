@@ -9,8 +9,9 @@ const SETTINGS_KEY = "settings";
 
 /** What a brand-new user gets. Every part has its own on/off switch. */
 const DEFAULT_SETTINGS = Object.freeze({
-  // Easy-read: the main switch, then each part
+  // Easy-read: the main switch, the mode, then each part
   on: false,
+  mode: "basic",                        // "basic" = restyle; "extra" = also hide the clutter
   bigText: true,     size: 20,          // text size in px
   spaced: true,      spacing: "wide",   // a key of SPACINGS
   fontOn: true,      font: "verdana",   // a key of FONTS
@@ -23,13 +24,19 @@ const DEFAULT_SETTINGS = Object.freeze({
   // Read-aloud
   reader: true,      // show the player on pages
   rate: 1,           // speed, 0.5 to 2
-  voice: "",         // a voice's id (voiceURI); "" = the browser's choice
+  voice: "",         // version 0.1's single voice choice; still used if it fits the language
+  voices: Object.freeze({}),  // a voice per language: { en: voiceURI, ru: voiceURI }; missing = automatic
   highlight: true,   // highlight the sentence being read
   follow: true,      // scroll so the sentence stays in view
+  paraButtons: true, // a ▶ button beside the paragraph under the mouse
 
   // Extras
-  ruler: false       // reading ruler: a clear band follows the mouse
+  ruler: false,      // reading ruler: a clear band follows the mouse
+  pictures: true     // show pictures in the full reading tab
 });
+
+/** The page modes. "full" is not one of them: it opens a reading tab instead. */
+const MODES = Object.freeze(["basic", "extra"]);
 
 const SIZE_MIN = 16;
 const SIZE_MAX = 32;
@@ -75,7 +82,7 @@ const STYLE_VARS = Object.freeze([
 /** The on/off settings, so normalizeSettings can treat them all the same way. */
 const SWITCHES = Object.freeze([
   "on", "bigText", "spaced", "fontOn", "tintOn", "shortLines", "noItalics",
-  "leftAlign", "calm", "reader", "highlight", "follow", "ruler"
+  "leftAlign", "calm", "reader", "highlight", "follow", "paraButtons", "ruler", "pictures"
 ]);
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -87,8 +94,15 @@ const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
  * the defaults, so a bad value can never break a page.
  */
 function normalizeSettings(raw) {
-  const s = { ...DEFAULT_SETTINGS };
+  const s = { ...DEFAULT_SETTINGS, voices: {} };   // a fresh object: the default must never change
   if (!raw || typeof raw !== "object") return s;
+
+  if (MODES.includes(raw.mode)) s.mode = raw.mode;
+  if (raw.voices && typeof raw.voices === "object" && !Array.isArray(raw.voices)) {
+    for (const [lang, uri] of Object.entries(raw.voices).slice(0, 30)) {
+      if (/^[a-z]{2,3}$/.test(lang) && typeof uri === "string" && uri && uri.length <= 300) s.voices[lang] = uri;
+    }
+  }
 
   for (const key of SWITCHES) {
     if (typeof raw[key] === "boolean") s[key] = raw[key];
@@ -156,6 +170,7 @@ function easyReadStyle(settings) {
   if (s.noItalics) flags.push("upright");
   if (s.leftAlign) flags.push("left");
   if (s.calm) flags.push("calm");
+  if (s.mode === "extra") flags.push("extra");
   return { flags, vars };
 }
 

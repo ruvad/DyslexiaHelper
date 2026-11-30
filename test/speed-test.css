@@ -1,0 +1,88 @@
+/* Dyslexia Helper: the reading-speed test page. The page itself stays calm and
+   plain; only the passage box changes look from round to round. */
+
+@font-face {
+  font-family: "DH OpenDyslexic";
+  src: url("../fonts/OpenDyslexic-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: block;
+}
+
+:root {
+  --bg: #fbf5e6;
+  --panel: #fffdf7;
+  --ink: #222222;
+  --muted: #555049;
+  --line: #d9cfbb;
+  --accent: #1d6b73;
+  --focus: #b3401a;
+}
+
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+
+body { margin: 0; background: var(--bg); color: var(--ink); font: 18px/1.6 Verdana, "DejaVu Sans", sans-serif; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Headings get the focus only so screen readers announce each new step; no frame needed. */
+[tabindex="-1"]:focus { outline: none; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 24px max(16px, env(safe-area-inset-left, 0px)) 80px; }
+.top { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--muted); margin-bottom: 24px; }
+h1 { font-size: 30px; line-height: 1.25; margin: 0 0 16px; }
+p { max-width: 64ch; }
+.tip { color: var(--muted); font-size: 16px; }
+.looks { padding-left: 1.2em; }
+.looks li { margin: 4px 0; }
+
+.big {
+  min-height: 54px; padding: 0 28px; border: 0; border-radius: 16px;
+  background: var(--accent); color: #ffffff; font: inherit; font-weight: 700; cursor: pointer;
+}
+.big:hover { background: #155359; }
+.big.ghost { background: transparent; color: var(--accent); border: 2px solid var(--accent); }
+.big.ghost:hover { background: #e3f0ee; }
+.big:disabled { opacity: 0.45; cursor: default; }
+
+.round { font-size: 24px; font-weight: 700; }
+
+/* The passage: the look changes here only. Plain = a typical web page. */
+.passage {
+  margin: 0 0 24px; padding: 28px 32px; border: 1px solid var(--line); border-radius: 14px;
+  max-width: var(--dh-width, 100%);
+  background: var(--dh-bg, #ffffff);
+  color: var(--dh-text, #111111);
+  font-family: var(--dh-font, Georgia, "Times New Roman", serif);
+  font-size: var(--dh-size, 16px);
+  letter-spacing: var(--dh-letter, normal);
+  word-spacing: var(--dh-word, normal);
+  line-height: var(--dh-line, 1.35);
+}
+.passage.plain { text-align: justify; }
+.passage p { margin: 0; max-width: none; }
+
+.q { font-size: 22px; font-weight: 700; }
+.options { display: grid; gap: 10px; max-width: 640px; }
+.options button {
+  min-height: 52px; padding: 8px 16px; text-align: start; border: 2px solid var(--line); border-radius: 14px;
+  background: var(--panel); color: var(--ink); font: inherit; cursor: pointer;
+}
+.options button:hover { border-color: var(--accent); }
+
+.bars { display: grid; gap: 12px; margin-bottom: 18px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 12px; align-items: center; }
+.bar-label { font-weight: 700; }
+.bar-track { position: relative; height: 40px; border-radius: 10px; background: #efe6d2; }
+.bar-fill { height: 100%; border-radius: 10px; background: #8a8378; min-width: 4px; }
+.bar-row.best .bar-fill { background: var(--accent); }
+.bar-value { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-weight: 700; color: #ffffff;
+             text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); font-variant-numeric: tabular-nums; }
+.bar-note { grid-column: 2; font-size: 14px; color: var(--muted); margin-top: -6px; }
+.verdict { font-size: 19px; padding: 14px 16px; border-left: 5px solid var(--accent); background: var(--panel); border-radius: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.how { max-width: 64ch; }
+.how summary { cursor: pointer; font-weight: 700; }
+
+@media (max-width: 600px) {
+  .bar-row { grid-template-columns: minmax(0, 1fr); }
+  .bar-note { grid-column: 1; }
+  .passage { padding: 18px; }
+}

@@ -1,13 +1,14 @@
 // Dyslexia Helper: runs inside every web page (a "content script").
 //
-// It reads the saved settings and hands them to the three parts:
+// It reads the saved settings and hands them to the parts:
 //  - easy-read: marks the page's <html> element, e.g.
 //    <html data-dh="on size spacing font tint ..." style="--dh-size: 20px; ...">
 //    and easy-read.css does the actual restyling,
-//  - read-aloud (read-aloud.js): the player,
+//  - Extra mode (declutter.js): hides what isn't the article,
+//  - read-aloud (read-aloud.js): the player and the ▶ beside paragraphs,
 //  - the reading ruler (ruler.js).
-// settings.js, sentences.js, reading.js, read-aloud.js and ruler.js run
-// before this file (see manifest.json), so their functions exist here.
+// All the other files run before this one (see manifest.json), so their
+// functions exist here.
 
 /** Puts the marks on <html>, or removes them when easy-read is off. */
 function applyEasyRead(settings) {
@@ -29,6 +30,19 @@ function whenBodyReady(fn) {
 }
 
 let currentSettings = null;
+let extraOn = false;
+
+/** Extra mode (declutter.js) needs the finished page, so it runs after the body exists,
+ *  and once more when everything has loaded (some sites add their article late). */
+function updateExtra() {
+  const want = !!(currentSettings && currentSettings.on && currentSettings.mode === "extra");
+  if (want === extraOn) return;
+  extraOn = want;
+  applyDeclutter(want);
+  if (want && document.readyState !== "complete") {
+    window.addEventListener("load", () => { if (extraOn) applyDeclutter(true); }, { once: true });
+  }
+}
 
 function useSettings(saved) {
   const settings = normalizeSettings(saved);
@@ -37,6 +51,7 @@ function useSettings(saved) {
   whenBodyReady(() => {
     readAloudUpdate(currentSettings);
     rulerUpdate(currentSettings);
+    updateExtra();
   });
 }
 
@@ -66,7 +81,19 @@ if (document.documentElement) {
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-dh", "style"] });
 }
 
-// 4. The popup asks "are you here?" to know if this page can be changed.
+// 4. Messages from the popup and the background script:
+//    "ping"        the popup asks "are you here?" to know if this page can be changed
+//    "open-reader" the popup's Full button: take the article out and open the reading tab
+//    "spelling"    suggestions for the word you right-clicked (spell-bubble.js shows them)
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message && message.type === "ping") sendResponse({ ok: true });
+  if (!message) return;
+  if (message.type === "ping") {
+    sendResponse({ ok: true });
+  } else if (message.type === "open-reader") {
+    openFullMode().then(sendResponse);
+    return true;   // "I'll answer later": keeps the message channel open for the async answer
+  } else if (message.type === "spelling") {
+    showSpellBubble(message);
+    sendResponse({ ok: true });
+  }
 });

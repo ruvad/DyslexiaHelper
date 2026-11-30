@@ -1,0 +1,93 @@
+/* Dyslexia Helper: the full reading tab.
+   reader.js puts the same --dh-* variables on <html> that pages get, from
+   your settings, with easy-read always on. Each var() has a fallback for a
+   part you switched off. */
+
+@font-face {
+  font-family: "DH OpenDyslexic";
+  src: url("../fonts/OpenDyslexic-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DH OpenDyslexic";
+  src: url("../fonts/OpenDyslexic-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+
+html { background: var(--dh-bg, #fbf5e6); }
+body {
+  margin: 0;
+  background: var(--dh-bg, #fbf5e6);
+  color: var(--dh-text, #222222);
+  font: 16px/1.5 Verdana, "DejaVu Sans", sans-serif;
+}
+:focus-visible { outline: 3px solid #b3401a; outline-offset: 2px; }
+
+/* The top bar */
+.bar {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px max(16px, env(safe-area-inset-left, 0px));
+  background: var(--dh-bg, #fbf5e6);
+  border-bottom: 2px solid rgba(127, 127, 127, 0.25);
+}
+.brand { font-weight: 700; }
+.spacer { flex: 1; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px;
+  border: 2px solid #1d6b73; border-radius: 19px; background: transparent;
+  color: var(--dh-link, #1d4f91); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
+}
+.pill[role="switch"]::before {
+  content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor;
+}
+.pill[aria-checked="true"]::before { background: currentColor; }
+
+/* The article */
+.article {
+  max-width: var(--dh-width, 75ch);
+  margin: 0 auto;
+  padding: 28px 24px 140px;
+  font-family: var(--dh-font, Georgia, "Times New Roman", serif);
+  font-size: var(--dh-size, 18px);
+  letter-spacing: var(--dh-letter, normal);
+  word-spacing: var(--dh-word, normal);
+  line-height: var(--dh-line, 1.6);
+  overflow-wrap: break-word;
+}
+.article .site { margin: 0 0 6px; font-size: 0.8em; opacity: 0.8; }
+.article h1 { font-size: 1.7em; line-height: 1.25; margin: 0 0 10px; }
+.article .byline { margin: 0 0 28px; font-size: 0.85em; opacity: 0.8; }
+.article .byline:empty { display: none; }
+.article h2, .article h3, .article h4 { line-height: 1.3; margin: 1.6em 0 0.5em; }
+.article h2 { font-size: 1.35em; }
+.article h3 { font-size: 1.15em; }
+.article p, .article li, .article blockquote, .article dd { margin: 0 0 1em; }
+.article ul, .article ol { padding-left: 1.4em; }
+.article blockquote { border-left: 4px solid #1d6b73; padding-left: 1em; margin-left: 0; }
+.article a { color: var(--dh-link, #1d4f91); }
+.article img { display: block; max-width: 100%; height: auto; margin: 1em auto; border-radius: 8px; }
+.article figure { margin: 1.2em 0; }
+.article figcaption { font-size: 0.85em; opacity: 0.85; }
+.article pre, .article code { font-family: Consolas, "Courier New", monospace; letter-spacing: normal; word-spacing: normal; }
+.article pre { overflow-x: auto; padding: 12px; background: rgba(127, 127, 127, 0.12); border-radius: 8px; }
+.article table { display: block; overflow-x: auto; border-collapse: collapse; margin: 1em 0; font-size: 0.9em; }
+.article th, .article td { border: 1px solid rgba(127, 127, 127, 0.4); padding: 6px 10px; text-align: start; vertical-align: top; }
+
+/* Parts switched on or off (the same words as on pages) */
+html[data-dh~="upright"] .article :is(em, i, cite, dfn, var) { font-style: normal; font-weight: 700; }
+html.no-pictures .article :is(img, figure, picture) { display: none; }
+
+/* Read-aloud's highlight and pick outline, as on pages */
+::highlight(dh-sentence) { background-color: #ffe27a; color: #111111; }
+[data-dh-pick] { outline: 3px dashed #1d6b73; outline-offset: 3px; cursor: pointer; }
+
+.status { max-width: 60ch; margin: 40px auto; padding: 0 24px; font-size: 18px; }
+.status:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }

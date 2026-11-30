@@ -117,6 +117,34 @@ html[data-dh~="calm"] *::after {
   scroll-behavior: auto !important;
 }
 
+/* 8b. Extra mode (declutter.js marks the elements): everything that isn't on
+       the path to the article is hidden, and the article sits in the middle. */
+html[data-dh~="extra"] [data-dh-hide] {
+  display: none !important;
+}
+html[data-dh~="extra"] [data-dh-path] {
+  display: block !important;
+  width: auto !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  float: none !important;
+}
+html[data-dh~="extra"] [data-dh-main] {
+  display: block !important;
+  box-sizing: border-box !important;
+  width: auto !important;
+  max-width: 900px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  padding-left: 24px !important;
+  padding-right: 24px !important;
+  float: none !important;
+}
+html[data-dh~="extra"] [data-dh-main] :is(p, li) {
+  margin-bottom: 0.9em !important;
+}
+
 /* 9. Read-aloud: the sentence being read, and the paragraph under the mouse
       while you pick where to start. These work with or without easy-read. */
 ::highlight(dh-sentence) {

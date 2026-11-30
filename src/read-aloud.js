@@ -11,9 +11,9 @@
 /** Elements that hold reading text. The player reads them one by one. */
 const TEXT_BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, blockquote, dd, dt, figcaption, td, th, caption, summary, pre";
 /** Parts of a page that are not the article. "Read from here" skips them. */
-const NOT_ARTICLE = "nav, aside, footer, [role='navigation'], [role='complementary'], [aria-hidden='true']";
-/** Never read these, and never read our own player or ruler. */
-const NEVER_READ = "script, style, noscript, template, dyslexia-helper-player, dyslexia-helper-ruler";
+const NOT_ARTICLE = "nav, aside, footer, [role='navigation'], [role='complementary'], [aria-hidden='true'], [data-dh-skip]";
+/** Never read these, and never read our own player, ruler, buttons or bubble. */
+const NEVER_READ = "script, style, noscript, template, dyslexia-helper-player, dyslexia-helper-ruler, dyslexia-helper-para, dyslexia-helper-spell";
 
 const reader = {
   settings: { ...DEFAULT_SETTINGS },
@@ -122,9 +122,10 @@ function sentencesOfSelection(range) {
 
 // ---------------------------------------------------------------- speaking
 
-function findVoice() {
-  if (!reader.settings.voice || !window.speechSynthesis) return null;
-  return speechSynthesis.getVoices().find((v) => v.voiceURI === reader.settings.voice) || null;
+/** The voice for a language: the reader's choice for it, else the best one (reading.js). */
+function voiceFor(lang) {
+  if (!window.speechSynthesis) return null;
+  return pickVoice(speechSynthesis.getVoices(), reader.settings, lang);
 }
 
 /** Speaks sentence number reader.index, then moves on by itself. */
@@ -136,8 +137,11 @@ function speakCurrent() {
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(speakable(sentence.text));
   utterance.rate = reader.settings.rate;
-  utterance.lang = document.documentElement.lang || "en";
-  const voice = findVoice();
+  // Each sentence's own alphabet picks its language, so a Russian sentence on an
+  // English page gets a Russian voice.
+  const lang = sentenceLang(sentence.text, document.documentElement.lang);
+  utterance.lang = lang;
+  const voice = voiceFor(lang);
   if (voice) utterance.voice = voice;
 
   utterance.onend = () => {
@@ -223,6 +227,29 @@ function onPlayButton() {
   }
   if (reader.sentences.length) return play();   // resume where we paused
   startPicking();
+}
+
+/** "Read all": the whole article, from its first reading block. */
+function readAll() {
+  stopPicking();
+  const first = firstBlock();
+  if (!first) return showHint("No text to read on this page.");
+  readSentences(blocksFrom(first).flatMap((b) => sentencesFrom(textPieces(b))));
+}
+
+/** "Read this paragraph": just one block. */
+function readBlock(block) {
+  if (!block) return;
+  stopPicking();
+  readSentences(sentencesFrom(textPieces(block)));
+}
+
+/** "Full reading tab": full-mode.js takes the article out and the background opens the tab. */
+async function openFull() {
+  if (typeof openFullMode !== "function") return;
+  showHint("Opening the reading tab…");
+  const result = await openFullMode();
+  showHint(result && result.ok ? "" : (result && result.error) || "Couldn't open the reading tab.");
 }
 
 // ---------------------------------------------------------------- picking a paragraph
@@ -326,7 +353,9 @@ const ICONS = {
   next: "M16 6h2v12h-2zM6 18l8.5-6L6 6z",
   stop: "M6 6h12v12H6z",
   slower: "M5 11h14v2H5z",
-  faster: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"
+  faster: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
+  all: "M3 5h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm13-4 6 4-6 4z",
+  full: "M4 4h7v2H6v5H4zm9 0h7v7h-2V6h-5zM4 13h2v5h5v2H4zm14 5v-5h2v7h-7v-2z"
 };
 
 function icon(name) {
@@ -405,6 +434,7 @@ function buildPlayer() {
   const play = button("play", "Read", onPlayButton, "main");
   bar.append(
     hint,
+    button("all", "Read the whole page", readAll),
     button("back", "Back one sentence", () => jump(-1)),
     play,
     button("next", "Forward one sentence", () => jump(+1)),
@@ -413,6 +443,8 @@ function buildPlayer() {
     rate,
     button("faster", "Faster", () => changeRate(+RATE_STEP))
   );
+  // In the reading tab itself there is nothing more to open.
+  if (!window.DH_IN_READER) bar.append(button("full", "Open the full reading tab", openFull));
   shadow.append(bar);
 
   // Clicking the player must not clear the text the user selected on the page.
@@ -421,6 +453,80 @@ function buildPlayer() {
   document.documentElement.append(host);
   reader.ui = { host, play, rate, hint };
   showState();
+}
+
+// ---------------------------------------------------------------- ▶ beside each paragraph
+
+const para = { host: null, button: null, block: null, hideTimer: 0 };
+
+const PARA_CSS = `
+  :host { all: initial; position: absolute; z-index: 2147483645; display: none; }
+  button { all: unset; box-sizing: border-box; width: 34px; height: 34px; border-radius: 50%;
+           display: grid; place-items: center; cursor: pointer; background: #1d6b73; color: #fff;
+           box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+  button:hover { background: #155359; }
+  button:focus-visible { outline: 3px solid #b3401a; outline-offset: 2px; }
+  svg { width: 18px; height: 18px; fill: currentColor; }
+`;
+
+function buildParaButton() {
+  const host = document.createElement("dyslexia-helper-para");
+  const shadow = host.attachShadow({ mode: "open" });
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(PARA_CSS);
+    shadow.adoptedStyleSheets = [sheet];
+  } catch {
+    const style = document.createElement("style");
+    style.textContent = PARA_CSS;
+    shadow.append(style);
+  }
+  const b = button("play", "Read this paragraph", () => readBlock(para.block));
+  shadow.append(b);
+  shadow.addEventListener("mousedown", (event) => event.preventDefault());
+  host.addEventListener("mouseenter", () => clearTimeout(para.hideTimer));
+  host.addEventListener("mouseleave", hideParaSoon);
+  document.documentElement.append(host);
+  Object.assign(para, { host, button: b });
+  document.addEventListener("mouseover", onParaHover, true);
+}
+
+function removeParaButton() {
+  document.removeEventListener("mouseover", onParaHover, true);
+  clearTimeout(para.hideTimer);
+  if (para.host) para.host.remove();
+  Object.assign(para, { host: null, button: null, block: null });
+}
+
+function hideParaSoon() {
+  clearTimeout(para.hideTimer);
+  para.hideTimer = setTimeout(() => {
+    if (para.host) para.host.style.display = "none";
+    para.block = null;
+  }, 700);
+}
+
+/** Puts the button in the margin left of the paragraph (or on its right if there's no margin). */
+function placeParaButton(block) {
+  para.block = block;
+  const box = block.getBoundingClientRect();
+  const left = box.left >= 48 ? box.left - 42 : box.right + 6;
+  para.host.style.left = left + window.scrollX + "px";
+  para.host.style.top = box.top + window.scrollY + 2 + "px";
+  para.host.style.display = "block";
+}
+
+function onParaHover(event) {
+  const path = event.composedPath();
+  if (path.includes(para.host) || (reader.ui && path.includes(reader.ui.host))) return;
+  if (reader.picking) return hideParaSoon();
+  const block = event.target instanceof Element ? outerBlock(event.target) : null;
+  if (!block || block.closest(NOT_ARTICLE) || block.closest(NEVER_READ) || speakable(block.textContent || "").length < 20) {
+    hideParaSoon();
+    return;
+  }
+  clearTimeout(para.hideTimer);
+  if (block !== para.block) placeParaButton(block);
 }
 
 /** Called by content.js whenever the settings change. */
@@ -434,12 +540,16 @@ function readAloudUpdate(settings) {
       reader.ui.host.remove();
       reader.ui = null;
     }
+    removeParaButton();
     return;
   }
   if (!reader.ui) buildPlayer();
+  if (settings.paraButtons && !para.host) buildParaButton();
+  if (!settings.paraButtons && para.host) removeParaButton();
   if (!settings.highlight) clearSentence();
 
-  const voiceChanged = before.rate !== settings.rate || before.voice !== settings.voice;
-  if (reader.playing && voiceChanged) speakCurrent();   // restart the sentence at the new speed
+  const voiceChanged = before.rate !== settings.rate || before.voice !== settings.voice
+    || JSON.stringify(before.voices) !== JSON.stringify(settings.voices);
+  if (reader.playing && voiceChanged) speakCurrent();   // restart the sentence with the new speed or voice
   showState();
 }

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reading speed test · Dyslexia Helper</title>
+  <link rel="stylesheet" href="speed-test.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <img src="../icons/icon32.png" alt="" width="28" height="28">
+      <span>Dyslexia Helper · Reading speed test</span>
+    </header>
+
+    <section id="intro" class="step">
+      <h1 tabindex="-1">Which look helps you read fastest?</h1>
+      <p>You'll read <b>4 short texts</b>. Each one looks different:</p>
+      <ul class="looks">
+        <li><b>The page's own look:</b> small, plain text, like most websites</li>
+        <li><b>Your easy-read:</b> your own settings</li>
+        <li><b>Wider spacing:</b> your settings with more space</li>
+        <li><b>Another font:</b> your settings in a different font</li>
+      </ul>
+      <p>After each text there is one question, so skimming doesn't count. The order is shuffled.</p>
+      <p class="tip">About 5 minutes. Read at your normal speed, the way you'd read for school.</p>
+      <button id="begin" class="big" type="button">Start</button>
+    </section>
+
+    <section id="ready" class="step" hidden>
+      <p id="round-label" class="round" tabindex="-1"></p>
+      <p>When you press the button, the text appears and the clock starts. Press <b>Done</b> as soon as you've read it.</p>
+      <button id="go" class="big" type="button">Start reading</button>
+    </section>
+
+    <section id="reading" class="step" hidden>
+      <div id="passage" class="passage" tabindex="-1"></div>
+      <button id="done" class="big" type="button">Done</button>
+    </section>
+
+    <section id="question" class="step" hidden>
+      <p id="q-text" class="q" tabindex="-1"></p>
+      <div id="q-options" class="options" role="group" aria-labelledby="q-text"></div>
+    </section>
+
+    <section id="results" class="step" hidden>
+      <h1 tabindex="-1">Your results</h1>
+      <div id="bars" class="bars"></div>
+      <p id="verdict" class="verdict"></p>
+      <div class="actions">
+        <button id="use-best" class="big" type="button">Use this look</button>
+        <button id="again" class="big ghost" type="button">Second round (to be more sure)</button>
+      </div>
+      <p id="saved" class="tip" role="status"></p>
+      <details class="how">
+        <summary>How this is worked out</summary>
+        <p>Speed = words in the text ÷ minutes you took. A round counts only if you answered its question right and read slower than 600 words a minute (faster than that is skimming).</p>
+        <p>After one round, the result is a first impression: one text can be easier than another. After a second round, a look only "clearly" wins if your <b>slowest</b> round with it was faster than your <b>fastest</b> round with the runner-up.</p>
+      </details>
+    </section>
+  </main>
+
+  <script src="../src/settings.js"></script>
+  <script src="../src/speed.js"></script>
+  <script src="passages.js"></script>
+  <script src="speed-test.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reading tab · Dyslexia Helper</title>
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <header class="bar">
+    <img src="../icons/icon32.png" alt="" width="24" height="24">
+    <span class="brand">Reading tab</span>
+    <span class="spacer"></span>
+    <button id="pictures" class="pill" type="button" role="switch" aria-checked="true">Pictures</button>
+    <a id="original" class="pill" href="#" target="_blank" rel="noopener noreferrer">Original page ↗</a>
+  </header>
+
+  <main id="article" class="article">
+    <p id="site" class="site" data-dh-skip></p>
+    <h1 id="title"></h1>
+    <p id="byline" class="byline" data-dh-skip></p>
+    <div id="content"></div>
+  </main>
+
+  <p id="status" class="status" role="status"></p>
+
+  <script src="../src/settings.js"></script>
+  <script src="../src/sentences.js"></script>
+  <script src="../src/reading.js"></script>
+  <script src="../src/read-aloud.js"></script>
+  <script src="../src/ruler.js"></script>
+  <script src="reader.js"></script>
+</body>
+</html>
