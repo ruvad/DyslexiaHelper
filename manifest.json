@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Dyslexia Helper",
-  "version": "2.0.0",
-  "description": "Easy-read, read-aloud, spelling help and a reading-speed test for high-school students with dyslexia.",
+  "version": "3.0.0",
+  "description": "Easy-read, read-aloud by sections, line focus, spelling help and a reading-speed test for high-school students with dyslexia.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -17,10 +17,31 @@
       "32": "icons/icon32.png"
     }
   },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
   "background": {
     "service_worker": "src/background.js"
   },
-  "permissions": ["storage", "activeTab", "contextMenus"],
+  "permissions": ["storage", "activeTab", "contextMenus", "tts"],
+  "commands": {
+    "dh-back": {
+      "suggested_key": { "default": "Ctrl+Shift+7" },
+      "description": "Read-aloud: back",
+      "global": true
+    },
+    "dh-play": {
+      "suggested_key": { "default": "Ctrl+Shift+8" },
+      "description": "Read-aloud: play / pause",
+      "global": true
+    },
+    "dh-forward": {
+      "suggested_key": { "default": "Ctrl+Shift+9" },
+      "description": "Read-aloud: forward",
+      "global": true
+    }
+  },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
@@ -30,12 +51,17 @@
         "src/sentences.js",
         "src/reading.js",
         "src/spelling.js",
+        "src/sections.js",
+        "src/timeline.js",
+        "src/words.js",
         "lib/Readability.js",
         "src/declutter.js",
         "src/full-mode.js",
         "src/read-aloud.js",
         "src/spell-bubble.js",
+        "src/typing-check.js",
         "src/ruler.js",
+        "src/first-letters.js",
         "src/content.js"
       ],
       "run_at": "document_start"

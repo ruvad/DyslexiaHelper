@@ -5,8 +5,9 @@
 //    <html data-dh="on size spacing font tint ..." style="--dh-size: 20px; ...">
 //    and easy-read.css does the actual restyling,
 //  - Extra mode (declutter.js): hides what isn't the article,
-//  - read-aloud (read-aloud.js): the player and the ▶ beside paragraphs,
-//  - the reading ruler (ruler.js).
+//  - read-aloud (read-aloud.js): the player, the section bar and the ▶ beside paragraphs,
+//  - line focus (ruler.js), first letters (first-letters.js),
+//  - the spelling check while typing (typing-check.js, off until switched on).
 // All the other files run before this one (see manifest.json), so their
 // functions exist here.
 
@@ -51,6 +52,8 @@ function useSettings(saved) {
   whenBodyReady(() => {
     readAloudUpdate(currentSettings);
     rulerUpdate(currentSettings);
+    firstLettersUpdate(currentSettings);
+    typingCheckUpdate(currentSettings);
     updateExtra();
   });
 }
@@ -85,6 +88,8 @@ if (document.documentElement) {
 //    "ping"        the popup asks "are you here?" to know if this page can be changed
 //    "open-reader" the popup's Full button: take the article out and open the reading tab
 //    "spelling"    suggestions for the word you right-clicked (spell-bubble.js shows them)
+//    "command"     a read-aloud keyboard shortcut: back, play or forward
+//    "read-aloud"  right-click → Read aloud: the selection or the text box
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) return;
   if (message.type === "ping") {
@@ -95,5 +100,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (message.type === "spelling") {
     showSpellBubble(message);
     sendResponse({ ok: true });
+  } else if (message.type === "command") {
+    sendResponse({ ok: readerCommand(message.name) });
+  } else if (message.type === "read-aloud") {
+    sendResponse({ ok: readFromMenu(message.text) });
   }
 });

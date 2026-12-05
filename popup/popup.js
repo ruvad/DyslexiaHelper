@@ -130,6 +130,11 @@ function connectControls() {
   for (const radio of all('input[name="tint"]')) {
     radio.addEventListener("change", () => save({ tint: radio.value }));
   }
+  $("open-settings").addEventListener("click", () => { chrome.runtime.openOptionsPage(); window.close(); });
+  $("open-guide").addEventListener("click", async () => {
+    await chrome.tabs.create({ url: chrome.runtime.getURL("welcome/welcome.html") });
+    window.close();
+  });
   $("speed-start").addEventListener("click", async () => {
     await chrome.tabs.create({ url: chrome.runtime.getURL("test/speed-test.html") });
     window.close();
@@ -227,11 +232,15 @@ async function askSpelling() {
 function showSpelling(typed, result) {
   const list = $("spell-list");
   list.replaceChildren();
-  const words = (result && result.words) || [];
+  // Words that sound the same (there / their / they're) come first, each with what it means.
+  const group = homophoneGroup(firstWord(typed) || typed) || [];
+  const inGroup = new Set(group.map((g) => g.word));
+  const words = ((result && result.words) || []).filter((s) => !inGroup.has(s.word.toLowerCase()));
   $("spell-note").textContent = !result ? "The word list didn't load. Close and open the popup."
+    : group.length ? (result.isWord ? `“${typed}” is a word. These sound the same:` : "These sound the same:")
     : !words.length ? "No ideas for this one. Try writing it another way."
     : result.isWord ? `“${typed}” is a word. These sound or look alike:` : "Did you mean:";
-  for (const suggestion of words) {
+  for (const suggestion of [...group, ...words]) {
     const shown = matchCase(typed, suggestion.word);
     const li = document.createElement("li");
     const hear = document.createElement("button");
@@ -243,6 +252,12 @@ function showSpelling(typed, result) {
     const text = document.createElement("span");
     text.className = "word";
     text.textContent = shown;
+    if (suggestion.meaning) {
+      const meaning = document.createElement("small");
+      meaning.className = "meaning";
+      meaning.textContent = suggestion.meaning;
+      text.append(meaning);
+    }
     const copy = document.createElement("button");
     copy.type = "button";
     copy.className = "small-button";

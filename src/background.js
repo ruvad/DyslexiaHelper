@@ -1,21 +1,25 @@
 // Dyslexia Helper: the background script (a "service worker").
 // It has no page of its own: Chrome wakes it for events and lets it sleep
-// again. It does three jobs:
-//  1. the right-click menu item "Spelling help",
+// again. Its jobs:
+//  1. on install: the right-click menu items, and the welcome page with the audio guide,
 //  2. spelling suggestions (it loads the word list once per wake-up),
-//  3. opening the full reading tab with an article a page sent it.
+//  3. opening the full reading tab with an article a page sent it,
+//  4. the read-aloud keyboard shortcuts: it sends them to the tab that is reading.
 
 importScripts("settings.js", "spelling.js");
 
 const MENU_ID = "dh-spelling";
+const READ_ID = "dh-read";
 
-// 1. The menu item exists from installation on; Chrome remembers it.
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: MENU_ID,
-    title: "Spelling help for “%s”",
-    contexts: ["selection"]
+// 1. Chrome remembers menu items, so they are made once, at install or update.
+chrome.runtime.onInstalled.addListener((details) => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU_ID, title: "Spelling help for “%s”", contexts: ["selection"] });
+    chrome.contextMenus.create({ id: READ_ID, title: "Read aloud", contexts: ["selection", "editable"] });
   });
+  if (details.reason === "install") {
+    chrome.tabs.create({ url: chrome.runtime.getURL("welcome/welcome.html") });
+  }
 });
 
 // 2. The word list: 44,000 words, about 10 ms to read and index.
@@ -31,13 +35,17 @@ function spellIndex() {
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== MENU_ID || !tab || tab.id === undefined) return;
-  const word = firstWord(info.selectionText);
-  if (!word) return;
-  const index = await spellIndex();
-  const result = suggest(index, word, 6);
+  if (!tab || tab.id === undefined) return;
+  const where = { frameId: info.frameId || 0 };
   try {
-    await chrome.tabs.sendMessage(tab.id, { type: "spelling", word, result }, { frameId: info.frameId || 0 });
+    if (info.menuItemId === READ_ID) {
+      await chrome.tabs.sendMessage(tab.id, { type: "read-aloud", text: info.selectionText || "" }, where);
+    } else if (info.menuItemId === MENU_ID) {
+      const word = firstWord(info.selectionText);
+      if (!word) return;
+      const result = suggest(await spellIndex(), word, 6);
+      await chrome.tabs.sendMessage(tab.id, { type: "spelling", word, result }, where);
+    }
   } catch {
     // The page has no content script (opened before install, or a Chrome page): nothing to show it on.
   }
@@ -59,6 +67,38 @@ async function openReader(article, tab) {
   });
 }
 
+// 4. Keyboard shortcuts. They are "global": they work even when another app is
+//    in front. People can change them at chrome://extensions/shortcuts.
+const COMMANDS = { "dh-back": "back", "dh-play": "play", "dh-forward": "forward" };
+
+/** The tab that is reading (pages tell us), else the tab in front. */
+async function targetTab(tab) {
+  const { readingTab } = await chrome.storage.session.get("readingTab");
+  if (typeof readingTab === "number") {
+    try {
+      return await chrome.tabs.get(readingTab);
+    } catch {
+      // That tab was closed.
+    }
+  }
+  if (tab && tab.id !== undefined) return tab;
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return active || null;
+}
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  const name = COMMANDS[command];
+  if (!name) return;
+  const target = await targetTab(tab);
+  if (!target) return;
+  try {
+    await chrome.tabs.sendMessage(target.id, { type: "command", name });
+  } catch {
+    // Not a web page with our script. It may be our own reading tab, which listens here instead.
+    chrome.runtime.sendMessage({ type: "command", name, tabId: target.id }).catch(() => {});
+  }
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) return;
   if (message.type === "open-reader" && message.article) {
@@ -72,5 +112,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then((index) => sendResponse(suggest(index, message.word, message.limit || 6)))
       .catch(() => sendResponse({ isWord: false, words: [], error: "The word list didn't load." }));
     return true;
+  }
+  if (message.type === "playing" && sender.tab) {
+    const id = sender.tab.id;
+    if (message.on) chrome.storage.session.set({ readingTab: id });
+    else {
+      chrome.storage.session.get("readingTab").then(({ readingTab }) => {
+        if (readingTab === id) chrome.storage.session.remove("readingTab");
+      });
+    }
   }
 });

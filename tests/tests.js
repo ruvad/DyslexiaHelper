@@ -117,16 +117,25 @@ group("Settings: easyReadStyle", (test) => {
   });
   test("spacing levels grow letter and word spacing together", () => {
     const em = (v) => parseFloat(v);
-    const w = SPACINGS.wide, x = SPACINGS.wider;
-    ok(em(w.letter) < em(x.letter) && em(w.word) < em(x.word) && em(w.line) < em(x.line), "a level doesn't grow");
-    ok(em(w.word) >= 2 * em(w.letter) && em(x.word) >= 2 * em(x.letter), "word spacing is less than twice the letter spacing");
+    const levels = [SPACINGS.wide, SPACINGS.wider, SPACINGS.widest];
+    for (let i = 1; i < levels.length; i++) {
+      const a = levels[i - 1], b = levels[i];
+      ok(em(a.letter) < em(b.letter) && em(a.word) < em(b.word) && em(a.line) < em(b.line), `level ${i} doesn't grow`);
+    }
+    ok(levels.every((l) => em(l.word) >= 2 * em(l.letter)), "word spacing is less than twice the letter spacing");
   });
   test("every variable it can set is listed in STYLE_VARS", () => {
     for (const name of Object.keys(easyReadStyle({ on: true }).vars)) ok(STYLE_VARS.includes(name), name + " missing");
   });
   test("ruler band follows text size and spacing", () => {
-    ok(rulerBand({ on: true, size: 28, spacing: "wider" }) > rulerBand({ on: true, size: 20 }), "bigger text, same band");
-    same(rulerBand({ on: false }), Math.round(18 * 1.5 * 1.5));
+    ok(rulerStyle({ on: true, size: 28, spacing: "wider" }).band > rulerStyle({ on: true, size: 20 }).band, "bigger text, same band");
+    same(rulerStyle({ on: false }).band, Math.round(18 * 1.5 * 2.4));
+    ok(rulerStyle({ rulerLines: 4 }).band > rulerStyle({ rulerLines: 1 }).band, "more lines, same band");
+  });
+  test("line focus colours come from the settings", () => {
+    const r = rulerStyle({ rulerColor: "navy", rulerDark: 0.7, rulerBright: 0.2 });
+    same([r.shade, r.bright], ["rgba(16, 32, 72, 0.7)", 1.2]);
+    same(rulerStyle({ rulerBright: 0 }).bright, 1);
   });
   test("rateLabel shows one decimal", () => {
     same([rateLabel(1), rateLabel(1.5), rateLabel(0.7)], ["1.0×", "1.5×", "0.7×"]);
@@ -469,6 +478,167 @@ group("Speed test: the passages", (test) => {
   });
   test("each question has three different options", () => {
     ok(PASSAGES.every((p) => p.question.endsWith("?") && p.options.length === 3 && new Set(p.options).size === 3), "bad question");
+  });
+});
+
+// ---------------------------------------------------------------- version 3
+
+group("Settings: version 3", (test) => {
+  test("new defaults: autoplay on, skip 10 s, first letters off, typing check off", () => {
+    const s = normalizeSettings(undefined);
+    same([s.autoplay, s.skip, s.firstLetters, s.checkTyping, s.rulerLines], [true, 10, "off", false, 2]);
+  });
+  test("skip accepts only 5, 10, 15 or 30", () => {
+    same([normalizeSettings({ skip: 15 }).skip, normalizeSettings({ skip: 12 }).skip, normalizeSettings({ skip: "30" }).skip], [15, 10, 10]);
+  });
+  test("first letters: off, words or sentences", () => {
+    same([normalizeSettings({ firstLetters: "words" }).firstLetters, normalizeSettings({ firstLetters: "all" }).firstLetters], ["words", "off"]);
+  });
+  test("line focus numbers are kept in range and rounded", () => {
+    const s = normalizeSettings({ rulerDark: 2, rulerBright: 0.123, rulerLines: 7.6, rulerColor: "pink" });
+    same([s.rulerDark, s.rulerBright, s.rulerLines, s.rulerColor], [0.9, 0.1, 5, "black"]);
+  });
+  test("the widest spacing level exists", () => {
+    same(normalizeSettings({ spacing: "widest" }).spacing, "widest");
+  });
+});
+
+const B = (kind, chars) => ({ kind, chars });
+
+group("Sections: cutting a page into solid parts", (test) => {
+  test("no blocks, no sections", () => {
+    same(makeSections([]), []);
+  });
+  test("every heading starts a new section", () => {
+    const s = makeSections([B("heading", 10), B("text", 300), B("text", 300), B("heading", 10), B("text", 300)]);
+    same(s.map((x) => [x.from, x.to]), [[0, 3], [3, 5]]);
+  });
+  test("a long run of paragraphs is cut at about a minute, between paragraphs", () => {
+    const s = makeSections([400, 400, 400, 400, 400, 400].map((c) => B("text", c)));
+    same(s.map((x) => [x.from, x.to]), [[0, 3], [3, 6]]);
+  });
+  test("a section never goes past the maximum if it can be cut", () => {
+    const s = makeSections([B("text", 1000), B("text", 1000)]);
+    same(s.length, 2);
+  });
+  test("a short piece at the end joins the one before", () => {
+    same(makeSections([B("text", 1000), B("text", 100)]).map((x) => [x.from, x.to]), [[0, 2]]);
+  });
+  test("headings stay with the text they introduce", () => {
+    same(makeSections([B("heading", 20), B("heading", 15), B("text", 500)]).map((x) => [x.from, x.to]), [[0, 3]]);
+    same(makeSections([B("text", 500), B("heading", 20)]).map((x) => [x.from, x.to]), [[0, 2]]);
+  });
+  test("a short first piece joins the next section", () => {
+    same(makeSections([B("text", 100), B("heading", 10), B("text", 600)]).map((x) => [x.from, x.to]), [[0, 3]]);
+  });
+  test("a short section that starts with a heading stays its own topic", () => {
+    const s = makeSections([B("text", 600), B("heading", 10), B("text", 150), B("heading", 10), B("text", 600)]);
+    same(s.map((x) => [x.from, x.to]), [[0, 1], [1, 3], [3, 5]]);
+  });
+  test("letters are counted per section", () => {
+    same(makeSections([B("heading", 10), B("text", 300)])[0].chars, 310);
+  });
+  test("a topic that fits in one section is not cut, even past a minute", () => {
+    const s = makeSections([B("heading", 10), ...[300, 300, 300, 300].map((c) => B("text", c)), B("heading", 10), B("text", 300)]);
+    same(s.map((x) => [x.from, x.to]), [[0, 5], [5, 7]]);
+  });
+  test("a long topic is cut where the rest no longer fits, leaving no tiny piece", () => {
+    const s = makeSections([B("heading", 10), ...new Array(10).fill(300).map((c) => B("text", c))]);
+    same(s.map((x) => [x.from, x.to]), [[0, 4], [4, 7], [7, 11]]);
+  });
+  const H = (level, name) => ({ kind: "heading", level, name });
+  const T = (name) => ({ kind: "text", level: 0, name });
+  const names = (items) => dropEmptyHeadings(items).map((x) => x.name).join(" ");
+  test("a heading with nothing under it is left out (References, once its list is skipped)", () => {
+    same(names([H(2, "SeeAlso"), T("a"), H(2, "References"), H(2, "Links"), T("b")]), "SeeAlso a Links b");
+  });
+  test("a heading followed by a smaller one is kept: the smaller one is its first part", () => {
+    same(names([H(2, "History"), H(3, "Early"), T("a")]), "History Early a");
+  });
+  test("…unless that smaller part is empty too", () => {
+    same(names([H(2, "History"), H(3, "Early"), H(2, "Causes"), T("a")]), "Causes a");
+  });
+  test("a heading at the very end is left out: nothing to read under it", () => {
+    same(names([T("a"), H(2, "End")]), "a");
+    same(names([H(1, "Title")]), "");
+  });
+});
+
+const SEC = (chars) => ({ chars });
+
+group("Timeline: a page as one long recording", (test) => {
+  test("a sentence takes letters / speed + a short pause", () => {
+    same(sentenceSeconds(SEC(140)), 140 / CPS + SENTENCE_PAUSE);
+  });
+  test("double speed takes half the time", () => {
+    same(sentenceSeconds(SEC(140), 2), (140 / CPS + SENTENCE_PAUSE) / 2);
+  });
+  test("a measured sentence uses its real length", () => {
+    same(sentenceSeconds({ chars: 140, measured: 12 }, 2), 6);
+  });
+  test("a time is found in the right section", () => {
+    same(locateTime([10, 20, 30], 25), { section: 1, offset: 15 });
+  });
+  test("before the start and after the end are kept on the timeline", () => {
+    same([locateTime([10, 20], -5), locateTime([10, 20], 99)], [{ section: 0, offset: 0 }, { section: 1, offset: 20 }]);
+  });
+  test("rewinding 10 s from 3 s into section 2 plays section 1 from 7 s before its end", () => {
+    const durations = [40, 30];
+    const now = sectionStart(durations, 1) + 3;
+    same(locateTime(durations, now - 10), { section: 0, offset: 33 });
+  });
+  test("an offset is found in the right sentence", () => {
+    const sentences = [SEC(70), SEC(140)];
+    const first = sentenceSeconds(sentences[0]);
+    const at = locateInSentences(sentences, first + 2);
+    same(at.sentence, 1);
+    ok(Math.abs(at.into - 2) < 1e-9, String(at.into));
+  });
+  test("seconds into a sentence give about how many letters were said", () => {
+    same([charAtTime(SEC(140), 5), charAtTime(SEC(140), 99)], [70, 140]);
+  });
+  test("speech starts at the beginning of a word", () => {
+    same([wordStart("hello big world", 8), wordStart("hello big world", 6), wordStart("hello", 0)], [6, 6, 0]);
+  });
+  test("times are shown as m:ss", () => {
+    same([formatTime(0), formatTime(75.4), formatTime(600)], ["0:00", "1:15", "10:00"]);
+  });
+  test("the voice's speed is learned gently, ignoring odd measurements", () => {
+    same(calibrate(14, 200, 10, 1), 15.8);
+    same([calibrate(14, 5, 10, 1), calibrate(14, 200, 0.2, 1), calibrate(14, 2000, 10, 1)], [14, 14, 14]);
+  });
+  test("a section not yet split into sentences gets a fair guess", () => {
+    const guess = guessSeconds(1100);
+    ok(guess > 1100 / CPS && guess < 1100 / CPS + 10, String(guess));
+  });
+});
+
+group("Words: first letters and sound-alikes", (test) => {
+  test("first letters of words", () => {
+    same(firstLetterOffsets("Hi there, big world", "words"), [0, 3, 10, 14]);
+  });
+  test("an apostrophe doesn't start a new word: don't", () => {
+    same(firstLetterOffsets("I don't know", "words"), [0, 2, 8]);
+  });
+  test("first letters of sentences (a bracket before the letter is skipped)", () => {
+    same(firstLetterOffsets("One here. Two there! (Three)", "sentences"), [0, 10, 22]);
+  });
+  test("sentence starts agree with read-aloud: after a [1] mark, and not after Dr.", () => {
+    same(firstLetterOffsets("It is common.[1] It runs. Dr. Smith came.", "sentences"), [0, 17, 26]);
+  });
+  test("Russian words count too", () => {
+    same(firstLetterOffsets("Привет мир", "words"), [0, 7]);
+  });
+  test("off gives nothing", () => {
+    same(firstLetterOffsets("Hello", "off"), []);
+  });
+  test("their belongs with there and they're, each with a meaning", () => {
+    const g = homophoneGroup("Their");
+    same(g.map((x) => x.word), ["there", "their", "they're"]);
+    ok(g.every((x) => x.meaning.length > 3), "a meaning is missing");
+  });
+  test("a word with no sound-alike gives null", () => {
+    same(homophoneGroup("elephant"), null);
   });
 });
 

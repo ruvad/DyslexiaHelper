@@ -27,7 +27,24 @@ body {
 }
 
 .top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.top h1 { font-size: 18px; margin: 0; }
+.top h1 { font-size: 18px; margin: 0; flex: 1; }
+.icon-button {
+  display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+  border: 2px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--accent); cursor: pointer;
+}
+.icon-button:hover { background: var(--accent-soft); }
+.icon-button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --- "Parts" and "More": the less-used switches wait here --- */
+.more > summary {
+  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 8px; border-radius: 10px;
+  color: var(--accent); font-weight: 700; cursor: pointer; list-style: none;
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::before { content: "▸"; }
+.more[open] > summary::before { content: "▾"; }
+.more > summary:hover { background: var(--accent-soft); }
+.spell-list .meaning { display: block; font-size: 13px; letter-spacing: 0; color: var(--muted); }
 
 /* --- Tabs --- */
 .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 2px solid var(--line); }

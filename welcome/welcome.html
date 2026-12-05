@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome · Dyslexia Helper</title>
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <header class="top">
+    <img src="../icons/icon128.png" alt="" width="56" height="56">
+    <h1 id="title">Dyslexia Helper</h1>
+    <div class="langs" role="group" aria-label="Language / Язык">
+      <button type="button" id="lang-en" class="lang" lang="en">EN</button>
+      <button type="button" id="lang-ru" class="lang" lang="ru">RU</button>
+    </div>
+  </header>
+
+  <!-- The guide: one card per step. The card being spoken is highlighted. -->
+  <div class="controls" role="group" id="controls">
+    <button type="button" id="back" class="round" aria-label="Back"></button>
+    <button type="button" id="play" class="round main" aria-label="Pause"></button>
+    <button type="button" id="next" class="round" aria-label="Next"></button>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </div>
+
+  <ol id="steps" class="steps"></ol>
+
+  <div class="end">
+    <button type="button" id="settings" class="button"></button>
+  </div>
+
+  <script src="welcome.js"></script>
+</body>
+</html>

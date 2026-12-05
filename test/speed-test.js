@@ -127,9 +127,11 @@ async function showResults() {
 
   const best = result.looks.find((l) => l.look === result.best);
   try {
-    await chrome.storage.local.set({
-      speedTest: { date: Date.now(), best: result.best, bestWpm: best ? best.mean : 0, verdict: result.verdict, rounds }
-    });
+    const last = { date: Date.now(), best: result.best, bestWpm: best ? best.mean : 0, verdict: result.verdict, rounds };
+    // The history (the settings page shows it as a trend): only date, look and speed, the newest 20.
+    const { speedHistory = [] } = await chrome.storage.local.get("speedHistory");
+    const history = last.bestWpm ? [...speedHistory, { date: last.date, best: last.best, bestWpm: last.bestWpm }].slice(-20) : speedHistory;
+    await chrome.storage.local.set({ speedTest: last, speedHistory: history });
   } catch {
     // Not saved: the results are still on screen.
   }

@@ -156,3 +156,19 @@ html[data-dh~="extra"] [data-dh-main] :is(p, li) {
   outline-offset: 3px !important;
   cursor: pointer !important;
 }
+/* The section being read: a thin line in the left margin of each of its blocks. */
+[data-dh-current] {
+  box-shadow: -10px 0 0 -6px #1d6b73 !important;
+}
+
+/* 10. First letters (first-letters.js): a stronger colour and a little extra
+       weight (a thin shadow: highlights can't change the font weight).
+       Light text on a dark page gets a light colour, so it stays readable. */
+::highlight(dh-first) {
+  color: #a3201a;
+  text-shadow: 0.03em 0 0 #a3201a;
+}
+html[data-dh-first="light"] ::highlight(dh-first) {
+  color: #ffb38a;
+  text-shadow: 0.03em 0 0 #ffb38a;
+}

@@ -121,6 +121,7 @@ async function start() {
   showArticle(article);
   readAloudUpdate(settings);
   rulerUpdate(settings);
+  firstLettersUpdate(settings, true);
 
   $("pictures").addEventListener("click", () => {
     chrome.storage.sync.set({ [SETTINGS_KEY]: { ...settings, pictures: !settings.pictures } });
@@ -131,6 +132,14 @@ async function start() {
     applyLook(settings);
     readAloudUpdate(settings);
     rulerUpdate(settings);
+    firstLettersUpdate(settings, true);
+  });
+
+  // The read-aloud keyboard shortcuts. This tab is an extension page, so the
+  // background script sends them to every extension page, with the tab's id.
+  const me = chrome.tabs && chrome.tabs.getCurrent ? await chrome.tabs.getCurrent() : null;
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message && message.type === "command" && me && message.tabId === me.id) readerCommand(message.name);
   });
 }
 

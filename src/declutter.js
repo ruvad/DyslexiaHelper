@@ -17,7 +17,7 @@ const CLUTTER = [
 ].join(", ");
 
 /** Never hide our own elements, or invisible machinery. */
-const NEVER_HIDE = "script, style, link, meta, noscript, template, dyslexia-helper-player, dyslexia-helper-ruler, dyslexia-helper-para, dyslexia-helper-spell";
+const NEVER_HIDE = "script, style, link, meta, noscript, template, dyslexia-helper-player, dyslexia-helper-section, dyslexia-helper-ruler, dyslexia-helper-para, dyslexia-helper-spell, dyslexia-helper-chip";
 
 /** How much paragraph text an element holds (letters in its <p>s). */
 function paragraphText(element) {

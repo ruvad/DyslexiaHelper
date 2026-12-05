@@ -85,6 +85,8 @@ const SPELL_CSS = `
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
   li { display: flex; align-items: center; gap: 6px; }
   .word { flex: 1; font-size: 18px; letter-spacing: 0.03em; }
+  .word small { display: block; font-size: 13px; letter-spacing: 0; color: #555049; }
+  .alike { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #d8cfbd; }
   button { all: unset; box-sizing: border-box; cursor: pointer; border-radius: 9px; min-height: 34px;
            display: grid; place-items: center; color: #1d6b73; font: inherit; font-size: 14px; font-weight: 700; }
   button:focus-visible { outline: 3px solid #b3401a; outline-offset: 1px; }
@@ -143,21 +145,30 @@ function showSpellBubble({ word, result }) {
   close.addEventListener("click", closeSpellBubble);
   head.append(title, close);
 
+  // Words that sound the same (there / their / they're) come first, each with what it means.
+  const group = typeof homophoneGroup === "function" ? homophoneGroup(word) : null;
+  const inGroup = new Set((group || []).map((g) => g.word));
+  const words = ((result && result.words) || []).filter((s) => !inGroup.has(s.word.toLowerCase()));
+
   const note = document.createElement("p");
   note.className = "note";
   note.setAttribute("role", "status");
-  const words = (result && result.words) || [];
-  note.textContent = !words.length ? "No ideas for this one. Try typing it another way in the popup's Spelling tab."
+  note.textContent = !words.length ? (group ? "" : "No ideas for this one. Try typing it another way in the popup's Spelling tab.")
     : result.isWord ? "This is a word. Words that sound or look alike:" : "Did you mean:";
 
-  const list = document.createElement("ul");
-  for (const suggestion of words) {
-    const shown = matchCase(word, suggestion.word);
+  /** One line: ▶, the word (and its meaning), Use or Copy. */
+  const row = (suggestion, meaning = "") => {
+    const shown = matchCase(word, suggestion);
     const li = document.createElement("li");
     const hear = button("play", `Hear ${shown}`, () => speakWord(shown), "hear");
     const text = document.createElement("span");
     text.className = "word";
     text.textContent = shown;
+    if (meaning) {
+      const small = document.createElement("small");
+      small.textContent = meaning;
+      text.append(small);
+    }
     const use = document.createElement("button");
     use.className = "use";
     use.textContent = editable ? "Use" : "Copy";
@@ -168,9 +179,22 @@ function showSpellBubble({ word, result }) {
       else note.textContent = outcome === "copied" ? `Copied “${shown}”.` : "Couldn't copy it here.";
     });
     li.append(hear, text, use);
-    list.append(li);
+    return li;
+  };
+
+  box.append(head);
+  if (group) {
+    const same = document.createElement("p");
+    same.className = "note";
+    same.textContent = "Sound the same:";
+    const alike = document.createElement("ul");
+    alike.className = "alike";
+    for (const item of group) alike.append(row(item.word, item.meaning));
+    box.append(same, alike);
   }
-  box.append(head, note, list);
+  const list = document.createElement("ul");
+  for (const suggestion of words) list.append(row(suggestion.word));
+  box.append(note, list);
   shadow.append(box);
 
   // Next to where you right-clicked, but always fully on screen.

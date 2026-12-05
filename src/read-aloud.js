@@ -1,29 +1,51 @@
 // Dyslexia Helper: read-aloud inside the page.
 //
-// A small player (bottom right) reads the selected text. With nothing
-// selected, ▶ asks you to click a paragraph and reads from there to the end.
-// It speaks ONE SENTENCE AT A TIME (speechSynthesis + splitSentences):
-//  - back / forward can jump by sentence,
-//  - pause = stop now and later restart the same sentence (Chrome's own
-//    pause/resume is unreliable with some voices),
-//  - Chrome can cut off very long speech; short pieces avoid that.
+// A page is read like ONE long recording, cut into sections:
+//  - sections.js cuts the article into solid sections (a topic, about a minute each),
+//  - timeline.js works out when each sentence is said,
+//  - this file speaks one sentence at a time (speechSynthesis).
+// Only the section being read and the ones just before and after it are kept
+// ready ("loaded"): their sentences, where each one is on the page, and their
+// timing. The others are let go and loaded again when they are needed.
+//
+// ▶ plays. When a section ends, Autoplay (beside ▶ in the bar at the top of the
+// section) goes on to the next one. Back / forward jump by seconds (the "skip"
+// setting), across sections too, as if the page were one recording, and land
+// on the start of a word.
+//
+// Honest limits: browser voices make no audio file, so the times are worked
+// out from the voice's speed. Every sentence that is spoken is measured, so
+// they get more exact as you listen. And Chrome lets a page speak only after
+// you have clicked or pressed a key in it once.
 
 /** Elements that hold reading text. The player reads them one by one. */
 const TEXT_BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, blockquote, dd, dt, figcaption, td, th, caption, summary, pre";
-/** Parts of a page that are not the article. "Read from here" skips them. */
-const NOT_ARTICLE = "nav, aside, footer, [role='navigation'], [role='complementary'], [aria-hidden='true'], [data-dh-skip]";
-/** Never read these, and never read our own player, ruler, buttons or bubble. */
-const NEVER_READ = "script, style, noscript, template, dyslexia-helper-player, dyslexia-helper-ruler, dyslexia-helper-para, dyslexia-helper-spell";
+const HEADINGS = "h1, h2, h3, h4, h5, h6";
+/** Parts of a page that are not the article. Reading the page skips them (and first letters do too).
+    Line 2: lists of references and footnotes (Wikipedia's, and the standard roles).
+    Line 3: fact boxes and notices beside the text (Wikipedia's infobox, "this article needs..." boxes). */
+const NOT_ARTICLE = "nav, aside, footer, [role='navigation'], [role='complementary'], [aria-hidden='true'], [data-dh-skip], " +
+  ".mw-references-wrap, .reflist, .refbegin, ol.references, [role='doc-endnotes'], [role='doc-bibliography'], .footnotes, " +
+  ".infobox, .ambox, .sidebar, .metadata";
+/** Never read these, and never read our own player, bars, buttons or bubbles. */
+const NEVER_READ = "script, style, noscript, template, dyslexia-helper-player, dyslexia-helper-section, " +
+  "dyslexia-helper-ruler, dyslexia-helper-para, dyslexia-helper-spell, dyslexia-helper-chip";
+
+const START = Object.freeze({ section: 0, sentence: 0, char: 0 });
 
 const reader = {
   settings: { ...DEFAULT_SETTINGS },
-  sentences: [],     // [{ text, range }]: what is being read
-  index: 0,          // which sentence is next / being spoken
+  doc: null,         // what is being read: { sections, anchor }, or null
+  at: START,         // where the voice is, or will go on from: section, sentence, letter
   playing: false,
   picking: false,    // waiting for the user to click a paragraph
-  generation: 0,     // +1 on every stop/restart; an old sentence that ends late sees a different number and does nothing
+  generation: 0,     // +1 on every stop/restart; a late event from an old sentence sees a different number and does nothing
   utterance: null,   // kept here so Chrome can't throw it away mid-sentence
-  ui: null           // { host, play, rate, hint }
+  clock: 0,          // performance.now() when the voice started the current piece; 0 = not speaking
+  cps: CPS,          // the voice's speed (letters a second at 1×), learned while listening
+  marked: [],        // the blocks marked as the current section
+  ui: null,          // the player: { host, play, back, forward, hint }
+  bar: null          // the bar at the top of the section: { host, box, play, auto, rate, rateOut, time, timer }
 };
 
 // ---------------------------------------------------------------- the text
@@ -63,7 +85,7 @@ function sentencesFrom(pieces) {
     const range = document.createRange();
     range.setStart(pieces[a.index].node, pieces[a.index].start + a.offset);
     range.setEnd(pieces[b.index].node, pieces[b.index].start + b.offset);
-    result.push({ text: span.text, range });
+    result.push({ text: span.text, range, chars: span.text.length });
   }
   return result;
 }
@@ -99,25 +121,172 @@ function firstBlock() {
   for (const el of area.querySelectorAll(TEXT_BLOCKS)) {
     if (el.closest(NOT_ARTICLE) || el.closest(NEVER_READ)) continue;
     if (el.checkVisibility && !el.checkVisibility()) continue;
-    if (speakable(el.textContent || "")) return outerBlock(el);
+    if (speakable(el.textContent || "").length) return outerBlock(el);
   }
   return null;
 }
 
-/** Sentences of a selection. Each paragraph is split on its own, so two
+/** How many letters of a block a voice would say. */
+function blockChars(block) {
+  return speakable(block.textContent || "").length;
+}
+
+/** A section: its blocks on the page, and its sentences while it is loaded. */
+function newSection(blocks, chars, sentences = null) {
+  return { blocks, chars, sentences, fixed: !!sentences, measured: [], seconds: 0 };
+}
+
+/**
+ * The whole article as sections (not loaded yet). If `start` is outside the
+ * article (in a sidebar, say), the reading starts there instead.
+ */
+function pageDoc(start = null) {
+  const first = firstBlock();
+  let blocks = first ? blocksFrom(first) : [];
+  if (start && !blocks.some((b) => b === start || b.contains(start) || start.contains(b))) blocks = blocksFrom(start);
+  const items = dropEmptyHeadings(blocks
+    .map((block) => ({ block, kind: block.matches(HEADINGS) ? "heading" : "text", level: Number(block.tagName[1]) || 0, chars: blockChars(block) }))
+    .filter((item) => item.chars > 0));
+  if (!items.length) return null;
+  const cut = makeSections(items);
+  return { sections: cut.map((c) => newSection(items.slice(c.from, c.to).map((item) => item.block), c.chars)), anchor: null };
+}
+
+/** Groups of sentences ({ block, sentences }) as sections, loaded from the start. */
+function docFromGroups(groups, anchor = null) {
+  if (!groups.length) return null;
+  const cut = makeSections(groups.map((g) => ({
+    kind: g.block && g.block.matches(HEADINGS) ? "heading" : "text",
+    chars: g.sentences.reduce((n, s) => n + s.chars, 0)
+  })));
+  return {
+    sections: cut.map((c) => {
+      const part = groups.slice(c.from, c.to);
+      const blocks = [...new Set(part.map((g) => g.block).filter(Boolean))];
+      return newSection(blocks, c.chars, part.flatMap((g) => g.sentences));
+    }),
+    anchor
+  };
+}
+
+/** A selection as sections. Each paragraph is split on its own, so two
     paragraphs never melt into one sentence. */
-function sentencesOfSelection(range) {
+function selectionDoc(range) {
   let root = range.commonAncestorContainer;
   if (root.nodeType !== Node.ELEMENT_NODE) root = root.parentElement;
   const groups = [];
-  let lastBlock;
   for (const piece of textPieces(root, range)) {
     const block = piece.node.parentElement.closest(TEXT_BLOCKS) || piece.node.parentElement;
-    if (block !== lastBlock) groups.push([]);
-    groups[groups.length - 1].push(piece);
-    lastBlock = block;
+    const last = groups[groups.length - 1];
+    if (last && last.block === block) last.pieces.push(piece);
+    else groups.push({ block, pieces: [piece] });
   }
-  return groups.flatMap(sentencesFrom);
+  for (const group of groups) group.sentences = sentencesFrom(group.pieces);
+  return docFromGroups(groups.filter((g) => g.sentences.length));
+}
+
+/** Plain text from a text box: sentences with no place on the page to highlight. */
+function textDoc(text, anchor = null) {
+  const groups = String(text || "").split(/\n+/).map((line) => ({
+    block: null,
+    sentences: sentenceSpans(line).filter((s) => speakable(s.text)).map((s) => ({ text: s.text, range: null, chars: s.text.length }))
+  }));
+  return docFromGroups(groups.filter((g) => g.sentences.length), anchor);
+}
+
+// ---------------------------------------------------------------- loading and the timeline
+
+/** Keeps the current, previous and next sections loaded and lets go of the rest. */
+function prepare(index) {
+  reader.doc.sections.forEach((section, i) => {
+    if (section.fixed) return;
+    const near = Math.abs(i - index) <= 1;
+    if (near && !section.sentences) {
+      section.sentences = section.blocks.flatMap((block) => sentencesFrom(textPieces(block)));
+      section.sentences.forEach((s, k) => { if (section.measured[k]) s.measured = section.measured[k]; });
+    } else if (!near && section.sentences) {
+      section.seconds = sentencesSeconds(section.sentences, 1, reader.cps);   // remember how long it was
+      section.sentences = null;
+    }
+  });
+}
+
+/** A section's length in seconds at 1×: exact-ish when loaded, a guess before that. */
+function sectionSeconds(section) {
+  if (section.sentences) return sentencesSeconds(section.sentences, 1, reader.cps);
+  return section.seconds || guessSeconds(section.chars, 1, reader.cps);
+}
+
+const durations = () => reader.doc.sections.map(sectionSeconds);
+
+function currentSentence() {
+  const section = reader.doc && reader.doc.sections[reader.at.section];
+  return section && section.sentences ? section.sentences[reader.at.sentence] || null : null;
+}
+
+/** Where a place is on the whole timeline, in seconds at 1×. */
+function timeOf(at) {
+  const sentences = reader.doc.sections[at.section].sentences || [];
+  let time = sectionStart(durations(), at.section);
+  for (let i = 0; i < Math.min(at.sentence, sentences.length); i++) time += sentenceSeconds(sentences[i], 1, reader.cps);
+  return time + timeAtChar(at.char, 1, reader.cps);
+}
+
+/** How far the voice has got since it started the current piece (seconds at 1×). */
+function spokenSeconds() {
+  if (!reader.playing || !reader.clock) return 0;
+  return ((performance.now() - reader.clock) / 1000) * reader.settings.rate;
+}
+
+/** The time now on the whole timeline. */
+function nowTime() {
+  if (!reader.doc) return 0;
+  const sentence = currentSentence();
+  const left = sentence ? Math.max(0, sentenceSeconds(sentence, 1, reader.cps) - timeAtChar(reader.at.char, 1, reader.cps)) : 0;
+  return timeOf(reader.at) + Math.min(left, spokenSeconds());
+}
+
+/** The place the voice has reached, at the start of a word (to pause or restart there). */
+function placeNow() {
+  const sentence = currentSentence();
+  if (!sentence) return reader.at;
+  const char = reader.at.char + Math.round(spokenSeconds() * reader.cps);
+  return { ...reader.at, char: wordStart(sentence.text, Math.min(sentence.text.length, char)) };
+}
+
+/**
+ * The place `offset` seconds after the start of section `from` (before it, if
+ * negative), at the start of a word; null if that is past the end of the page.
+ * Measured from a section, not from the top of the page: loading a section
+ * makes the guess of its length more exact, and that must not move a jump.
+ */
+function placeAt(from, offset) {
+  const time = () => Math.max(0, sectionStart(durations(), from) + offset);
+  let { section } = locateTime(durations(), time());
+  prepare(section);
+  const again = locateTime(durations(), time());   // loading changes lengths a little: look once more
+  if (again.section !== section) {
+    section = again.section;
+    prepare(section);
+  }
+  if (time() >= durations().reduce((sum, d) => sum + d, 0)) return null;
+  const sentences = reader.doc.sections[section].sentences;
+  const offsetIn = Math.max(0, time() - sectionStart(durations(), section));
+  const { sentence, into } = locateInSentences(sentences, offsetIn, 1, reader.cps);
+  const s = sentences[sentence];
+  return { section, sentence, char: s ? wordStart(s.text, charAtTime(s, into, 1, reader.cps)) : 0 };
+}
+
+/** Where a block starts: the first section and sentence at or after it. */
+function placeOfBlock(block) {
+  const sections = reader.doc.sections;
+  const atOrAfter = (node) => node === block || node.contains(block)
+    || !!(block.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+  let index = sections.findIndex((s) => s.blocks.some(atOrAfter));
+  if (index < 0) index = sections.length - 1;   // nothing to read after it (an empty last heading): the last part
+  prepare(index);
+  const sentence = sections[index].sentences.findIndex((s) => s.range && atOrAfter(s.range.startContainer));
+  return { section: index, sentence: Math.max(0, sentence), char: 0 };
 }
 
 // ---------------------------------------------------------------- speaking
@@ -128,14 +297,20 @@ function voiceFor(lang) {
   return pickVoice(speechSynthesis.getVoices(), reader.settings, lang);
 }
 
-/** Speaks sentence number reader.index, then moves on by itself. */
-function speakCurrent() {
-  const sentence = reader.sentences[reader.index];
-  if (!sentence) return finish();
+/** Speaks from reader.at to the end of that sentence, then goes on by itself. */
+function speakAt() {
+  if (!reader.doc) return;
+  prepare(reader.at.section);
+  const section = reader.doc.sections[reader.at.section];
+  const sentence = section.sentences[reader.at.sentence];
+  if (!sentence) return endOfSection();
+  const from = reader.at.char;
+  const text = speakable(sentence.text.slice(from));
+  if (!text) return nextSentence();
 
   const generation = ++reader.generation;
   speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(speakable(sentence.text));
+  const utterance = new SpeechSynthesisUtterance(text);
   utterance.rate = reader.settings.rate;
   // Each sentence's own alphabet picks its language, so a Russian sentence on an
   // English page gets a Russian voice.
@@ -144,77 +319,142 @@ function speakCurrent() {
   const voice = voiceFor(lang);
   if (voice) utterance.voice = voice;
 
+  utterance.onstart = () => {
+    if (generation === reader.generation) reader.clock = performance.now();
+  };
   utterance.onend = () => {
     if (generation !== reader.generation) return;   // stopped or restarted meanwhile
-    reader.index += 1;
-    speakCurrent();
+    learn(section, sentence, from, text);
+    nextSentence();
   };
   utterance.onerror = (event) => {
     if (generation !== reader.generation) return;
     if (event.error === "interrupted" || event.error === "canceled") return;
     reader.playing = false;
-    showHint("The voice stopped: " + event.error + ". Try another voice in the popup.");
+    reader.clock = 0;
+    showHint(event.error === "not-allowed"
+      ? "Click the page once, then press play again."
+      : "The voice stopped (" + event.error + "). Try another voice in the settings.");
     showState();
   };
 
   reader.utterance = utterance;
   reader.playing = true;
+  reader.clock = 0;
   showSentence(sentence.range);
+  showSection();
   showState();
   speechSynthesis.speak(utterance);
 }
 
+function nextSentence() {
+  reader.at = { section: reader.at.section, sentence: reader.at.sentence + 1, char: 0 };
+  reader.clock = 0;
+  speakAt();
+}
+
+/** Measures what was just said, so the timeline gets more exact as you listen. */
+function learn(section, sentence, from, text) {
+  if (!reader.clock) return;
+  const seconds = (performance.now() - reader.clock) / 1000;
+  const rate = reader.settings.rate;
+  reader.cps = calibrate(reader.cps, text.length, seconds, rate);
+  if (from === 0 && seconds > 0.3) {
+    sentence.measured = Math.round((seconds * rate + SENTENCE_PAUSE) * 100) / 100;
+    const k = section.sentences ? section.sentences.indexOf(sentence) : -1;
+    if (k >= 0) section.measured[k] = sentence.measured;
+  }
+}
+
+/** A section is finished: on to the next one (Autoplay), or wait at its start. */
+function endOfSection() {
+  const next = reader.at.section + 1;
+  reader.clock = 0;
+  if (next >= reader.doc.sections.length) return finish();
+  reader.at = { section: next, sentence: 0, char: 0 };
+  if (reader.settings.autoplay) return speakAt();
+  reader.generation += 1;
+  reader.playing = false;
+  prepare(next);
+  showPlace();
+  showState();
+  showHint("Next part ready: press ▶.", 4000);
+}
+
+/** Starts, or goes on from reader.at. */
 function play() {
-  if (!reader.sentences.length) return;
+  if (!reader.doc) return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+    // Chrome lets a page speak only after a click or a key press in it.
+    showPlace();
+    showHint("Click the page once, then press play again.");
+    return;
+  }
   showHint("");
-  speakCurrent();
+  tellPlaying(true);
+  speakAt();
 }
 
 function pause() {
+  reader.at = placeNow();
   reader.generation += 1;
   reader.playing = false;
+  reader.clock = 0;
   speechSynthesis.cancel();
   showState();
+  showTime();
+}
+
+function toggle() {
+  if (reader.playing) pause();
+  else if (reader.doc) play();
 }
 
 function stopReading() {
   reader.generation += 1;
   reader.playing = false;
-  reader.sentences = [];
-  reader.index = 0;
+  reader.clock = 0;
+  if (reader.doc) tellPlaying(false);
+  reader.doc = null;
+  reader.at = START;
   if (window.speechSynthesis) speechSynthesis.cancel();
   clearSentence();
+  hideSection();
   stopPicking();
   showState();
 }
 
 function finish() {
-  reader.playing = false;
-  reader.sentences = [];
-  reader.index = 0;
-  clearSentence();
-  showState();
+  stopReading();
+  showHint("The end.", 3000);
 }
 
-/** Back or forward by one sentence. While paused it only moves the highlight. */
-function jump(step) {
-  if (!reader.sentences.length) return;
-  reader.index = Math.min(reader.sentences.length - 1, Math.max(0, reader.index + step));
-  if (reader.playing) speakCurrent();
-  else showSentence(reader.sentences[reader.index].range);
+/** Back (negative) or forward by `seconds` on the whole timeline, across sections too. */
+function seek(seconds) {
+  if (!reader.doc) return showHint("Press ▶ first.", 2500);
+  const from = reader.at.section;
+  const into = nowTime() - sectionStart(durations(), from);   // how far into this section we are
+  const wasPlaying = reader.playing;
+  reader.generation += 1;   // the sentence being said must not move us on when it ends
+  reader.clock = 0;
+  const place = placeAt(from, into + seconds);
+  if (!place) return finish();   // past the end: like a recording, it ends
+  reader.at = place;
+  if (wasPlaying) speakAt();
+  else showPlace();
+  showTime();
 }
 
-function readSentences(sentences) {
-  if (!sentences.length) {
-    showHint("No text to read there.");
-    return;
-  }
-  reader.sentences = sentences;
-  reader.index = 0;
+/** Loads something new to read and plays it from the place `where()` finds. */
+function startReading(doc, where = () => START) {
+  stopReading();
+  if (!doc) return showHint("No text to read there.", 3000);
+  reader.doc = doc;
+  reader.at = where();
   play();
 }
 
-/** The ▶/⏸ button. */
+/** The ▶ in the player. */
 function onPlayButton() {
   if (reader.playing) return pause();
   if (reader.picking) return stopPicking();
@@ -223,25 +463,76 @@ function onPlayButton() {
   if (selection && !selection.isCollapsed && selection.rangeCount) {
     const range = selection.getRangeAt(0);
     selection.removeAllRanges();          // so our highlight is visible
-    return readSentences(sentencesOfSelection(range));
+    return startReading(selectionDoc(range));
   }
-  if (reader.sentences.length) return play();   // resume where we paused
+  if (reader.doc) return play();          // go on where we paused
   startPicking();
 }
 
-/** "Read all": the whole article, from its first reading block. */
+/** "Read all": the whole article, from the top. */
 function readAll() {
   stopPicking();
-  const first = firstBlock();
-  if (!first) return showHint("No text to read on this page.");
-  readSentences(blocksFrom(first).flatMap((b) => sentencesFrom(textPieces(b))));
+  startReading(pageDoc());
 }
 
-/** "Read this paragraph": just one block. */
-function readBlock(block) {
+/** ▶ beside a paragraph, or a click while picking: the page's timeline, from that block. */
+function readFromBlock(block) {
   if (!block) return;
   stopPicking();
-  readSentences(sentencesFrom(textPieces(block)));
+  startReading(pageDoc(block), () => placeOfBlock(block));
+}
+
+/** The first reading block on screen, for the play key when nothing is loaded yet. */
+function firstVisibleBlock() {
+  const doc = pageDoc();
+  if (!doc) return null;
+  const blocks = doc.sections.flatMap((s) => s.blocks);
+  const box = (b) => b.getBoundingClientRect();
+  // The first block that starts on screen; else the one that fills the screen; else the top.
+  return blocks.find((b) => box(b).top >= -10 && box(b).top < window.innerHeight)
+    || blocks.find((b) => box(b).bottom > 0) || blocks[0];
+}
+
+/** The keyboard shortcuts (chrome.commands, sent here by the background script). */
+function readerCommand(name) {
+  if (!reader.ui) return false;   // read-aloud is switched off
+  if (name === "back") seek(-reader.settings.skip);
+  else if (name === "forward") seek(reader.settings.skip);
+  else if (name === "play") {
+    if (reader.playing) pause();
+    else if (reader.doc) play();
+    else readFromBlock(firstVisibleBlock());
+  }
+  return true;
+}
+
+/** Right-click → "Read aloud": the selection, or the text box you clicked in. */
+function readFromMenu(selectionText) {
+  if (!reader.ui) return false;
+  const ctx = (typeof spell !== "undefined" && spell.context) || {};   // where you right-clicked (spell-bubble.js)
+  if (ctx.field && document.contains(ctx.field)) {
+    const value = ctx.field.value || "";
+    startReading(textDoc(ctx.end > ctx.start ? value.slice(ctx.start, ctx.end) : value, ctx.field));
+  } else if (ctx.range && !ctx.range.collapsed) {
+    startReading(selectionDoc(ctx.range));
+  } else if (ctx.editable && document.contains(ctx.editable)) {
+    const range = document.createRange();
+    range.selectNodeContents(ctx.editable);
+    startReading(selectionDoc(range));
+  } else {
+    startReading(textDoc(selectionText));
+  }
+  return true;
+}
+
+/** Tells the background script which tab is reading, so the keys go there. */
+function tellPlaying(on) {
+  try {
+    const sent = chrome.runtime.sendMessage({ type: "playing", on });
+    if (sent && sent.catch) sent.catch(() => {});
+  } catch {
+    // The extension was updated or removed: this copy of the script can't reach it any more.
+  }
 }
 
 /** "Full reading tab": full-mode.js takes the article out and the background opens the tab. */
@@ -277,7 +568,11 @@ function stopPicking() {
   showState();
 }
 
-const isOurs = (event) => reader.ui && event.composedPath().includes(reader.ui.host);
+/** Was this event on our own player or section bar? */
+function isOurs(event) {
+  const path = event.composedPath();
+  return !!((reader.ui && path.includes(reader.ui.host)) || (reader.bar && path.includes(reader.bar.host)));
+}
 
 function onPickHover(event) {
   if (isOurs(event)) return;
@@ -294,8 +589,7 @@ function onPickClick(event) {
   if (!block) return;
   event.preventDefault();          // a click on a link starts reading, it doesn't open the link
   event.stopPropagation();
-  stopPicking();
-  readSentences(blocksFrom(block).flatMap((b) => sentencesFrom(textPieces(b))));
+  readFromBlock(block);
 }
 
 function onPickKey(event) {
@@ -304,9 +598,7 @@ function onPickKey(event) {
     stopPicking();
   } else if (event.key === "Enter") {
     event.preventDefault();
-    const first = firstBlock();
-    stopPicking();
-    if (first) readSentences(blocksFrom(first).flatMap((b) => sentencesFrom(textPieces(b))));
+    readAll();
   }
 }
 
@@ -314,6 +606,7 @@ function onPickKey(event) {
 
 /** Highlights the sentence (without changing the page's HTML) and keeps it in view. */
 function showSentence(range) {
+  if (!range) return clearSentence();   // text from a text box has no place on the page
   if (reader.settings.highlight && window.CSS && CSS.highlights && typeof Highlight === "function") {
     CSS.highlights.set("dh-sentence", new Highlight(range));
   }
@@ -324,48 +617,297 @@ function showSentence(range) {
       window.scrollBy({ top: box.top - window.innerHeight / 3, behavior: calm ? "auto" : "smooth" });
     }
   }
+  if (typeof rulerFollow === "function") rulerFollow(range);
 }
 
 function clearSentence() {
   if (window.CSS && CSS.highlights) CSS.highlights.delete("dh-sentence");
 }
 
-function showHint(text) {
-  if (reader.ui) reader.ui.hint.textContent = text;
+/** Shows where reader.at is without speaking (paused, or after a jump while paused). */
+function showPlace() {
+  if (reader.doc) prepare(reader.at.section);   // a section must be loaded to show a sentence in it
+  const sentence = currentSentence();
+  if (sentence) showSentence(sentence.range);
+  else clearSentence();
+  showSection();
+}
+
+let hintTimer = 0;
+function showHint(text, ms = 0) {
+  if (!reader.ui) return;
+  clearTimeout(hintTimer);
+  reader.ui.hint.textContent = text;
+  if (text && ms) hintTimer = setTimeout(() => showHint(""), ms);
 }
 
 function showState() {
-  if (!reader.ui) return;
-  const { play, rate } = reader.ui;
-  const label = reader.playing ? "Pause" : reader.picking ? "Cancel picking" : "Read";
-  play.setAttribute("aria-label", label);
-  play.title = label;
-  play.replaceChildren(icon(reader.playing ? "pause" : "play"));
-  rate.textContent = rateLabel(reader.settings.rate);
+  const skip = reader.settings.skip;
+  if (reader.ui) {
+    const { play, back, forward } = reader.ui;
+    const label = reader.playing ? "Pause" : reader.picking ? "Cancel picking" : "Read";
+    play.setAttribute("aria-label", label);
+    play.title = label;
+    play.replaceChildren(icon(reader.playing ? "pause" : "play"));
+    back.setAttribute("aria-label", `Back ${skip} seconds`);
+    back.title = `Back ${skip} s`;
+    back.replaceChildren(icon("rewind", skip));
+    forward.setAttribute("aria-label", `Forward ${skip} seconds`);
+    forward.title = `Forward ${skip} s`;
+    forward.replaceChildren(icon("forward", skip));
+  }
+  if (reader.bar) {
+    const { play, auto, rate, rateOut, host } = reader.bar;
+    const label = reader.playing ? "Pause" : "Play";
+    play.setAttribute("aria-label", label);
+    play.title = label;
+    play.replaceChildren(icon(reader.playing ? "pause" : "play"));
+    auto.setAttribute("aria-checked", String(!!reader.settings.autoplay));
+    if (host.shadowRoot.activeElement !== rate) rate.value = String(reader.settings.rate);
+    rateOut.textContent = rateLabel(reader.settings.rate);
+  }
+}
+
+// ---------------------------------------------------------------- the section bar
+
+/** Marks the current section's blocks and puts the bar at its top. */
+function showSection() {
+  if (!reader.doc) return hideSection();
+  const section = reader.doc.sections[reader.at.section];
+  const blocks = section ? section.blocks : [];
+  if (reader.marked.length !== blocks.length || reader.marked[0] !== blocks[0]) {
+    for (const block of reader.marked) block.removeAttribute("data-dh-current");
+    for (const block of blocks) block.setAttribute("data-dh-current", "");
+    reader.marked = blocks.slice();
+  }
+  if (!reader.bar) buildSectionBar();
+  showTime();   // first the time, so the bar has its full width when it is placed
+  placeBar();
+}
+
+function hideSection() {
+  for (const block of reader.marked) block.removeAttribute("data-dh-current");
+  reader.marked = [];
+  if (!reader.bar) return;
+  clearInterval(reader.bar.timer);
+  reader.bar.host.remove();
+  reader.bar = null;
+  window.removeEventListener("scroll", placeBarSoon);
+  window.removeEventListener("resize", placeBarSoon);
+}
+
+let barFrame = 0;
+function placeBarSoon() {
+  if (!barFrame) barFrame = requestAnimationFrame(placeBar);
+}
+
+/** The empty space to the right of a short, one-line heading, or null. */
+function besideHeading(block) {
+  if (!block.matches(HEADINGS)) return null;
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+  if (!lines.length || lines.some((r) => Math.abs(r.top - lines[0].top) > 4)) return null;   // more than one line
+  const text = range.getBoundingClientRect();
+  const box = block.getBoundingClientRect();
+  return { top: text.top, height: text.height, left: text.right, right: box.right };
+}
+
+/**
+ * At the top of the section, covering no text: on a short heading's own line,
+ * at the right, if it fits; else just above the section. While you scroll
+ * through the section it stays on screen.
+ */
+function placeBar() {
+  barFrame = 0;
+  const bar = reader.bar;
+  if (!bar || !reader.doc) return;
+  const section = reader.doc.sections[reader.at.section];
+  const blocks = section ? section.blocks : [];
+  const first = blocks.find((b) => b.isConnected) || reader.doc.anchor;
+  const height = bar.box.offsetHeight || 48;
+  const width = bar.box.offsetWidth || 380;
+  let top = 8;
+  let left = 8;
+  if (first && first.isConnected) {
+    const start = first.getBoundingClientRect();
+    const last = blocks.length ? blocks[blocks.length - 1] : first;
+    const end = last.isConnected ? last.getBoundingClientRect().bottom : start.bottom;
+    const room = besideHeading(first);
+    if (room && room.right - room.left >= width + 24) {
+      top = room.top + (room.height - height) / 2;
+      left = room.right - width;
+    } else {
+      top = start.top - height - 8;
+      left = start.left;
+    }
+    top = Math.min(Math.max(8, top), end - height);
+  }
+  bar.box.style.top = Math.round(top) + "px";
+  bar.box.style.left = Math.round(Math.max(8, Math.min(left, window.innerWidth - width - 8))) + "px";
+}
+
+function showTime() {
+  if (!reader.bar || !reader.doc) return;
+  const all = durations();
+  const total = all.reduce((sum, d) => sum + d, 0);
+  reader.bar.time.textContent = `${formatTime(nowTime())} / ${formatTime(total)}`;
+  reader.bar.time.title = `Part ${reader.at.section + 1} of ${all.length}`;
+}
+
+/** Saves a setting the way the popup does: content.js hears it and calls readAloudUpdate. */
+function saveSetting(change) {
+  chrome.storage.sync.set({ [SETTINGS_KEY]: { ...reader.settings, ...change } });
+}
+
+const SECTION_CSS = `
+  :host { all: initial !important; position: fixed !important; top: 0 !important; left: 0 !important;
+          width: 0 !important; height: 0 !important; z-index: 2147483646 !important; }
+  .box { position: fixed; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+         padding: 4px 14px 4px 4px; background: #fbf5e6; color: #222; border: 2px solid #1d6b73;
+         border-radius: 28px; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25); font: 14px/1.2 Verdana, sans-serif; }
+  button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #b3401a; outline-offset: 2px; }
+  .main { width: 40px; height: 40px; border-radius: 50%; background: #1d6b73; color: #fff; }
+  .main:hover { background: #155359; }
+  svg { width: 22px; height: 22px; fill: currentColor; }
+  .auto { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 16px;
+          color: #1d6b73; font-weight: 700; }
+  .auto:hover { background: #e3f0ee; }
+  .track { position: relative; width: 36px; height: 20px; border-radius: 10px; background: #b9b2a4; }
+  .thumb { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+           background: #fff; display: grid; place-items: center; transition: left 0.15s; }
+  .thumb svg { width: 10px; height: 10px; fill: #6b665c; }
+  .auto[aria-checked="true"] .track { background: #1d6b73; }
+  .auto[aria-checked="true"] .thumb { left: 18px; }
+  .auto[aria-checked="true"] .thumb svg { fill: #1d6b73; }
+  .speed { display: flex; align-items: center; gap: 6px; color: #1d6b73; }
+  input[type="range"] { width: 100px; margin: 0; accent-color: #1d6b73; cursor: pointer; }
+  .rate { min-width: 2.8em; font-weight: 700; color: #222; }
+  .time { min-width: 7.6em; color: #4a463f; font-variant-numeric: tabular-nums; }   /* "12:34 / 56:07": the bar keeps its width */
+  @media (prefers-reduced-motion: reduce) { .thumb { transition: none; } }
+`;
+
+function buildSectionBar() {
+  const host = document.createElement("dyslexia-helper-section");
+  const shadow = host.attachShadow({ mode: "open" });
+  addCss(shadow, SECTION_CSS);
+
+  const box = document.createElement("div");
+  box.className = "box";
+  box.setAttribute("role", "region");
+  box.setAttribute("aria-label", "This part of the page");
+
+  const play = button("play", "Play", toggle, "main");
+
+  const auto = document.createElement("button");
+  auto.type = "button";
+  auto.className = "auto";
+  auto.setAttribute("role", "switch");
+  auto.setAttribute("aria-label", "Autoplay: the next part plays by itself");
+  auto.title = "Autoplay";
+  const track = document.createElement("span");
+  track.className = "track";
+  const thumb = document.createElement("span");
+  thumb.className = "thumb";
+  thumb.append(icon("play"));
+  track.append(thumb);
+  const word = document.createElement("span");
+  word.textContent = "Auto";
+  auto.append(track, word);
+  auto.addEventListener("click", () => saveSetting({ autoplay: !reader.settings.autoplay }));
+
+  const speed = document.createElement("label");
+  speed.className = "speed";
+  speed.title = "Speed";
+  const rate = document.createElement("input");
+  rate.type = "range";
+  rate.min = String(RATE_MIN);
+  rate.max = String(RATE_MAX);
+  rate.step = String(RATE_STEP);
+  rate.setAttribute("aria-label", "Speed");
+  const rateOut = document.createElement("span");
+  rateOut.className = "rate";
+  rateOut.textContent = rateLabel(reader.settings.rate);
+  rate.addEventListener("input", () => { rateOut.textContent = rateLabel(Number(rate.value)); });
+  rate.addEventListener("change", () => saveSetting({ rate: normalizeSettings({ rate: Number(rate.value) }).rate }));
+  speed.append(icon("speed"), rate, rateOut);
+
+  const time = document.createElement("span");
+  time.className = "time";
+
+  box.append(play, auto, speed, time);
+  shadow.append(box);
+  // Clicking the bar must not clear what the user selected (but the slider needs its clicks).
+  shadow.addEventListener("mousedown", (event) => { if (event.target !== rate) event.preventDefault(); });
+
+  document.documentElement.append(host);
+  reader.bar = { host, box, play, auto, rate, rateOut, time, timer: setInterval(showTime, 500) };
+  window.addEventListener("scroll", placeBarSoon, { passive: true });
+  window.addEventListener("resize", placeBarSoon, { passive: true });
+  showState();
 }
 
 // ---------------------------------------------------------------- the player
 
+/** Icons: a string is a filled shape; { line, fill } adds a drawn line. */
 const ICONS = {
   play: "M8 5v14l11-7z",
   pause: "M6 5h4v14H6zM14 5h4v14h-4z",
-  back: "M6 6h2v12H6zM9.5 12 18 18V6z",
-  next: "M16 6h2v12h-2zM6 18l8.5-6L6 6z",
   stop: "M6 6h12v12H6z",
-  slower: "M5 11h14v2H5z",
-  faster: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
   all: "M3 5h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm13-4 6 4-6 4z",
-  full: "M4 4h7v2H6v5H4zm9 0h7v7h-2V6h-5zM4 13h2v5h5v2H4zm14 5v-5h2v7h-7v-2z"
+  full: "M4 4h7v2H6v5H4zm9 0h7v7h-2V6h-5zM4 13h2v5h5v2H4zm14 5v-5h2v7h-7v-2z",
+  rewind: { line: "M12 6A7 7 0 1 1 5.94 9.5", fill: "M8.5 6 13 2.6v6.8z" },
+  forward: { line: "M12 6A7 7 0 1 0 18.06 9.5", fill: "M15.5 6 11 2.6v6.8z" },
+  speed: { line: "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5" }
 };
 
-function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+/** An SVG icon; `number` is written in the middle (the seconds on ⟲ and ⟳). */
+function icon(name, number) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", ICONS[name]);
-  svg.append(path);
+  const shape = typeof ICONS[name] === "string" ? { fill: ICONS[name] } : ICONS[name];
+  if (shape.line) {
+    const line = document.createElementNS(NS, "path");
+    line.setAttribute("d", shape.line);
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-width", "2");
+    line.setAttribute("stroke-linecap", "round");
+    svg.append(line);
+  }
+  if (shape.fill) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", shape.fill);
+    svg.append(path);
+  }
+  if (number !== undefined) {
+    const text = document.createElementNS(NS, "text");
+    text.setAttribute("x", "12");
+    text.setAttribute("y", "16.2");
+    text.setAttribute("text-anchor", "middle");
+    text.setAttribute("font-size", "7.5");
+    text.setAttribute("font-weight", "700");
+    text.setAttribute("font-family", "Verdana, sans-serif");
+    text.textContent = String(number);
+    svg.append(text);
+  }
   return svg;
+}
+
+/** Our styles inside a shadow root (where the page's CSS can't reach). */
+function addCss(shadow, css) {
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    shadow.adoptedStyleSheets = [sheet];
+  } catch {
+    const style = document.createElement("style");
+    style.textContent = css;
+    shadow.append(style);
+  }
 }
 
 const PLAYER_CSS = `
@@ -380,10 +922,9 @@ const PLAYER_CSS = `
   button:focus-visible { outline: 3px solid #b3401a; outline-offset: 1px; }
   button.main { width: 48px; height: 48px; border-radius: 50%; background: #1d6b73; color: #fff; }
   button.main:hover { background: #155359; }
-  svg { width: 22px; height: 22px; fill: currentColor; }
-  .rate { min-width: 3.4em; text-align: center; font-weight: 700; }
+  svg { width: 24px; height: 24px; fill: currentColor; }
   .hint { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: 300px;
-          padding: 8px 10px; border-radius: 10px; background: #222; color: #fff; font-size: 14px; line-height: 1.4; }
+          margin: 0; padding: 8px 10px; border-radius: 10px; background: #222; color: #fff; font-size: 14px; line-height: 1.4; }
   .hint:empty { display: none; }
 `;
 
@@ -399,24 +940,10 @@ function button(name, label, onClick, extraClass = "") {
   return b;
 }
 
-function changeRate(step) {
-  const rate = normalizeSettings({ rate: reader.settings.rate + step }).rate;
-  // Saved like a popup change: content.js hears it and calls readAloudUpdate.
-  chrome.storage.sync.set({ [SETTINGS_KEY]: { ...reader.settings, rate } });
-}
-
 function buildPlayer() {
   const host = document.createElement("dyslexia-helper-player");
   const shadow = host.attachShadow({ mode: "open" });
-  try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(PLAYER_CSS);
-    shadow.adoptedStyleSheets = [sheet];
-  } catch {
-    const style = document.createElement("style");
-    style.textContent = PLAYER_CSS;
-    shadow.append(style);
-  }
+  addCss(shadow, PLAYER_CSS);
 
   const bar = document.createElement("div");
   bar.className = "bar";
@@ -427,22 +954,10 @@ function buildPlayer() {
   hint.className = "hint";
   hint.setAttribute("role", "status");
 
-  const rate = document.createElement("span");
-  rate.className = "rate";
-  rate.title = "Speed";
-
   const play = button("play", "Read", onPlayButton, "main");
-  bar.append(
-    hint,
-    button("all", "Read the whole page", readAll),
-    button("back", "Back one sentence", () => jump(-1)),
-    play,
-    button("next", "Forward one sentence", () => jump(+1)),
-    button("stop", "Stop", stopReading),
-    button("slower", "Slower", () => changeRate(-RATE_STEP)),
-    rate,
-    button("faster", "Faster", () => changeRate(+RATE_STEP))
-  );
+  const back = button("rewind", "Back", () => seek(-reader.settings.skip));
+  const forward = button("forward", "Forward", () => seek(reader.settings.skip));
+  bar.append(hint, button("all", "Read the whole page", readAll), back, play, forward, button("stop", "Stop", stopReading));
   // In the reading tab itself there is nothing more to open.
   if (!window.DH_IN_READER) bar.append(button("full", "Open the full reading tab", openFull));
   shadow.append(bar);
@@ -451,7 +966,7 @@ function buildPlayer() {
   shadow.addEventListener("mousedown", (event) => event.preventDefault());
 
   document.documentElement.append(host);
-  reader.ui = { host, play, rate, hint };
+  reader.ui = { host, play, back, forward, hint };
   showState();
 }
 
@@ -472,16 +987,8 @@ const PARA_CSS = `
 function buildParaButton() {
   const host = document.createElement("dyslexia-helper-para");
   const shadow = host.attachShadow({ mode: "open" });
-  try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(PARA_CSS);
-    shadow.adoptedStyleSheets = [sheet];
-  } catch {
-    const style = document.createElement("style");
-    style.textContent = PARA_CSS;
-    shadow.append(style);
-  }
-  const b = button("play", "Read this paragraph", () => readBlock(para.block));
+  addCss(shadow, PARA_CSS);
+  const b = button("play", "Read from here", () => readFromBlock(para.block));
   shadow.append(b);
   shadow.addEventListener("mousedown", (event) => event.preventDefault());
   host.addEventListener("mouseenter", () => clearTimeout(para.hideTimer));
@@ -518,7 +1025,7 @@ function placeParaButton(block) {
 
 function onParaHover(event) {
   const path = event.composedPath();
-  if (path.includes(para.host) || (reader.ui && path.includes(reader.ui.host))) return;
+  if (path.includes(para.host) || isOurs(event)) return;
   if (reader.picking) return hideParaSoon();
   const block = event.target instanceof Element ? outerBlock(event.target) : null;
   if (!block || block.closest(NOT_ARTICLE) || block.closest(NEVER_READ) || speakable(block.textContent || "").length < 20) {
@@ -529,9 +1036,10 @@ function onParaHover(event) {
   if (block !== para.block) placeParaButton(block);
 }
 
-/** Called by content.js whenever the settings change. */
+/** Called by content.js (and the reading tab) whenever the settings change. */
 function readAloudUpdate(settings) {
   const before = reader.settings;
+  const place = reader.playing ? placeNow() : null;   // measured with the old speed, before it changes
   reader.settings = settings;
 
   if (!settings.reader || !window.speechSynthesis) {
@@ -550,6 +1058,10 @@ function readAloudUpdate(settings) {
 
   const voiceChanged = before.rate !== settings.rate || before.voice !== settings.voice
     || JSON.stringify(before.voices) !== JSON.stringify(settings.voices);
-  if (reader.playing && voiceChanged) speakCurrent();   // restart the sentence with the new speed or voice
+  if (place && voiceChanged) {      // go on from the same word with the new speed or voice
+    reader.at = place;
+    speakAt();
+  }
   showState();
+  showTime();
 }

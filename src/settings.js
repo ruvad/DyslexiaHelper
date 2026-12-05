@@ -20,6 +20,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   noItalics: true,                      // slanted text becomes upright bold
   leftAlign: true,                      // no justified text
   calm: false,                          // stop animations and moving things
+  firstLetters: "off",                  // "off" | "words" | "sentences": colour the first letters
 
   // Read-aloud
   reader: true,      // show the player on pages
@@ -29,10 +30,33 @@ const DEFAULT_SETTINGS = Object.freeze({
   highlight: true,   // highlight the sentence being read
   follow: true,      // scroll so the sentence stays in view
   paraButtons: true, // a ▶ button beside the paragraph under the mouse
+  autoplay: true,    // when a section ends, go on to the next one
+  skip: 10,          // seconds the rewind / forward buttons and keys jump
+
+  // Line focus (the reading ruler): a bright band at the mouse, the rest darker
+  ruler: false,
+  rulerDark: 0.55,   // how dark the rest of the page gets, 0.1 to 0.9
+  rulerBright: 0.15, // how much brighter the band is, 0 to 0.5
+  rulerColor: "black", // a key of RULER_COLORS: the colour of the darkness
+  rulerLines: 2,     // how many lines tall the band is, 1 to 5
 
   // Extras
-  ruler: false,      // reading ruler: a clear band follows the mouse
-  pictures: true     // show pictures in the full reading tab
+  pictures: true,    // show pictures in the full reading tab
+  checkTyping: false // suggest the right spelling while typing in text boxes
+});
+
+/** First-letter colouring choices. */
+const FIRST_MODES = Object.freeze(["off", "words", "sentences"]);
+
+/** The rewind / forward jump lengths, in seconds. */
+const SKIPS = Object.freeze([5, 10, 15, 30]);
+
+/** Colours for the line focus darkness, as "r, g, b". */
+const RULER_COLORS = Object.freeze({
+  black: "20, 20, 20",
+  navy: "16, 32, 72",
+  sepia: "62, 40, 18",
+  green: "18, 52, 38"
 });
 
 /** The page modes. "full" is not one of them: it opens a reading tab instead. */
@@ -52,8 +76,9 @@ const RATE_STEP = 0.1;
  * 128 children (Galliussi et al., 2020).
  */
 const SPACINGS = Object.freeze({
-  wide:  { letter: "0.06em", word: "0.16em", line: "1.8" },
-  wider: { letter: "0.12em", word: "0.32em", line: "2.1" }
+  wide:    { letter: "0.06em", word: "0.16em", line: "1.8" },
+  wider:   { letter: "0.12em", word: "0.32em", line: "2.1" },
+  widest:  { letter: "0.18em", word: "0.48em", line: "2.4" }
 });
 
 /** Font choices (used when the Font part is on). */
@@ -82,8 +107,15 @@ const STYLE_VARS = Object.freeze([
 /** The on/off settings, so normalizeSettings can treat them all the same way. */
 const SWITCHES = Object.freeze([
   "on", "bigText", "spaced", "fontOn", "tintOn", "shortLines", "noItalics",
-  "leftAlign", "calm", "reader", "highlight", "follow", "paraButtons", "ruler", "pictures"
+  "leftAlign", "calm", "reader", "highlight", "follow", "paraButtons", "autoplay",
+  "ruler", "pictures", "checkTyping"
 ]);
+
+/** A number kept between min and max, rounded to steps of `step` (and to 2 decimals). */
+function stepped(value, min, max, step) {
+  const v = Math.min(max, Math.max(min, Math.round(value / step) * step));
+  return Math.round(v * 100) / 100;
+}
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
@@ -120,6 +152,12 @@ function normalizeSettings(raw) {
   if (Object.hasOwn(SPACINGS, raw.spacing)) s.spacing = raw.spacing;
   if (Object.hasOwn(FONTS, raw.font)) s.font = raw.font;
   if (Object.hasOwn(TINTS, raw.tint)) s.tint = raw.tint;
+  if (FIRST_MODES.includes(raw.firstLetters)) s.firstLetters = raw.firstLetters;
+  if (SKIPS.includes(raw.skip)) s.skip = raw.skip;
+  if (isNumber(raw.rulerDark)) s.rulerDark = stepped(raw.rulerDark, 0.1, 0.9, 0.05);
+  if (isNumber(raw.rulerBright)) s.rulerBright = stepped(raw.rulerBright, 0, 0.5, 0.05);
+  if (isNumber(raw.rulerLines)) s.rulerLines = stepped(raw.rulerLines, 1, 5, 1);
+  if (Object.hasOwn(RULER_COLORS, raw.rulerColor)) s.rulerColor = raw.rulerColor;
 
   // Settings saved by version 0.1 used choices instead of switches.
   if (raw.spacing === "normal") s.spaced = false;
@@ -179,10 +217,18 @@ function rateLabel(rate) {
   return rate.toFixed(1) + "×";
 }
 
-/** How tall the reading ruler's clear band is, in px: about one and a half lines. */
-function rulerBand(settings) {
+/**
+ * How the line focus looks: the band's height in px (the chosen number of
+ * lines, plus a little room), the colour of the darkness around it, and how
+ * much brighter the band is (a CSS brightness() value: 1 = unchanged).
+ */
+function rulerStyle(settings) {
   const s = normalizeSettings(settings);
   const size = s.on && s.bigText ? s.size : 18;
   const line = s.on && s.spaced ? parseFloat(SPACINGS[s.spacing].line) : 1.5;
-  return Math.round(size * line * 1.5);
+  return {
+    band: Math.round(size * line * (s.rulerLines + 0.4)),
+    shade: `rgba(${RULER_COLORS[s.rulerColor]}, ${s.rulerDark})`,
+    bright: Math.round((1 + s.rulerBright) * 100) / 100
+  };
 }

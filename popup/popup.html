@@ -9,6 +9,12 @@
   <header class="top">
     <img src="../icons/icon32.png" alt="" width="24" height="24">
     <h1>Dyslexia Helper</h1>
+    <button id="open-guide" class="icon-button" type="button" aria-label="Audio guide" title="Audio guide">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v-4a8 8 0 0 1 16 0v4M4 15h3v5H4zM17 15h3v5h-3z"/></svg>
+    </button>
+    <button id="open-settings" class="icon-button" type="button" aria-label="All settings" title="All settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4"/></svg>
+    </button>
   </header>
 
   <!-- Three tools in tabs. Arrow keys move between tabs (popup.js). -->
@@ -38,6 +44,8 @@
 
       <div class="parts" data-group="on">
         <p id="preview" class="preview">Reading is easier when letters have room.</p>
+        <details class="more">
+        <summary>Parts</summary>
 
         <div class="part">
           <button class="switch" type="button" role="switch" data-key="bigText">
@@ -57,6 +65,7 @@
             <legend class="sr-only">How much spacing</legend>
             <label><input type="radio" name="spacing" value="wide"> Wide</label>
             <label><input type="radio" name="spacing" value="wider"> Wider</label>
+            <label><input type="radio" name="spacing" value="widest"> Widest</label>
           </fieldset>
         </div>
 
@@ -108,6 +117,7 @@
             <span>Stop animations</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
           </button>
         </div>
+        </details>
       </div>
     </section>
 
@@ -117,7 +127,7 @@
       </button>
 
       <div class="parts" data-when="reader">
-        <p class="tip">Select text and press ▶ on the page, press ▶ beside a paragraph, or ▶ and click a paragraph.</p>
+        <p class="tip">Press ▶ beside a paragraph, or select text and press ▶ in the player. Keys: see ⚙.</p>
 
         <div class="detail-block">
           <label for="rate">Speed</label>
@@ -127,6 +137,14 @@
           </div>
         </div>
 
+        <div class="part">
+          <button class="switch" type="button" role="switch" data-key="autoplay">
+            <span>Autoplay next part</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+          </button>
+        </div>
+
+        <details class="more">
+        <summary>More</summary>
         <div class="detail-block">
           <label for="voice-lang">Voice for</label>
           <select id="voice-lang"></select>
@@ -152,12 +170,13 @@
             <span>Follow along</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
           </button>
         </div>
+        </details>
       </div>
     </section>
 
     <section class="group" aria-labelledby="g-ruler">
       <button class="switch main" type="button" role="switch" data-key="ruler" id="g-ruler">
-        <span>Reading ruler</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
+        <span>Line focus</span><span class="track" aria-hidden="true"><span class="thumb"></span></span>
       </button>
     </section>
   </section>
@@ -185,6 +204,7 @@
   <script src="../src/settings.js"></script>
   <script src="../src/reading.js"></script>
   <script src="../src/speed.js"></script>
+  <script src="../src/words.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
