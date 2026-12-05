@@ -15,6 +15,8 @@ Choose one:
 - **From a file:** use the zip file you were sent.
 
 Then unzip it. On Windows: right-click the zip → **Extract All** → **Extract**.
+Keep the unzipped folder in an ordinary place, like Downloads or Documents, and
+don't delete it: Chrome runs the extension from that folder.
 
 ## 2. Install (2 minutes)
 
