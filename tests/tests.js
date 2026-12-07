@@ -48,8 +48,8 @@ group("Settings: normalizeSettings", (test) => {
     same(normalizeSettings("oops"), { ...DEFAULT_SETTINGS });
   });
   test("valid values are kept", () => {
-    const s = normalizeSettings({ on: true, size: 24, spacing: "wider", font: "arial", tint: "dark", rate: 1.5, voice: "v1", ruler: true });
-    same([s.on, s.size, s.spacing, s.font, s.tint, s.rate, s.voice, s.ruler], [true, 24, "wider", "arial", "dark", 1.5, "v1", true]);
+    const s = normalizeSettings({ on: true, size: 24, spacing: "wider", font: "arial", tint: "dark", rate: 1.2, voice: "v1", ruler: true });
+    same([s.on, s.size, s.spacing, s.font, s.tint, s.rate, s.voice, s.ruler], [true, 24, "wider", "arial", "dark", 1.2, "v1", true]);
   });
   test("every switch can be turned off", () => {
     const off = Object.fromEntries(SWITCHES.map((k) => [k, false]));
@@ -68,7 +68,7 @@ group("Settings: normalizeSettings", (test) => {
     same([normalizeSettings({ size: 4 }).size, normalizeSettings({ size: 99 }).size, normalizeSettings({ size: 21 }).size], [16, 32, 22]);
   });
   test("speed is kept between 0.5 and 2, in steps of 0.1", () => {
-    same([normalizeSettings({ rate: 0.1 }).rate, normalizeSettings({ rate: 9 }).rate, normalizeSettings({ rate: 1.04 }).rate], [0.5, 2, 1]);
+    same([normalizeSettings({ rate: 0.1 }).rate, normalizeSettings({ rate: 9 }).rate, normalizeSettings({ rate: 1.04 }).rate], [0.5, 1.3, 1]);
   });
   test("speed adds up cleanly (1 + 0.1 is 1.1, not 1.1000000000000001)", () => {
     same(normalizeSettings({ rate: 1 + 0.1 }).rate, 1.1);
@@ -497,6 +497,8 @@ group("Settings: version 3", (test) => {
   test("line focus numbers are kept in range and rounded", () => {
     const s = normalizeSettings({ rulerDark: 2, rulerBright: 0.123, rulerLines: 7.6, rulerColor: "pink" });
     same([s.rulerDark, s.rulerBright, s.rulerLines, s.rulerColor], [0.9, 0.1, 5, "black"]);
+    const w = normalizeSettings({ rulerWidth: 0.04, rulerSnap: "yes" });
+    same([w.rulerWidth, w.rulerSnap, normalizeSettings({ rulerWidth: 0.66 }).rulerWidth], [0.3, true, 0.7]);
   });
   test("the widest spacing level exists", () => {
     same(normalizeSettings({ spacing: "widest" }).spacing, "widest");

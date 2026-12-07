@@ -33,6 +33,8 @@ const SYMBOLS = {
   down: { line: "M12 4v15M6.5 13.5 12 19l5.5-5.5" },
   band: { line: "M3 4.5h18M3 19.5h18M3 9.5h18v5H3z" },
   height: { line: "M12 3v18M8.5 6.5 12 3l3.5 3.5M8.5 17.5 12 21l3.5-3.5M3 12h4M17 12h4" },
+  width: { line: "M3 12h18M6.5 8.5 3 12l3.5 3.5M17.5 8.5 21 12l-3.5 3.5M12 3v4M12 17v4" },
+  magnet: { line: "M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4ZM6 8h4M14 8h4" },
   moon: { line: "M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" },
   sun: { line: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" },
   palette: { line: "M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.9-.6-1.4-.6-2.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3zM7.5 12h.01M9.5 7.8h.01M14.5 7.3h.01" },
@@ -116,6 +118,9 @@ const GROUPS = [
     items: [
       { key: "rulerLines", type: "range", symbol: "height", name: "Lines", desc: "Band height",
         min: 1, max: 5, step: 1, show: (v) => String(v) },
+      { key: "rulerWidth", type: "range", symbol: "width", name: "Width", desc: "Band width",
+        min: 0.3, max: 1, step: 0.1, show: percent },
+      { key: "rulerSnap", type: "switch", symbol: "magnet", name: "Snap", desc: "To the nearest line" },
       { key: "rulerDark", type: "range", symbol: "moon", name: "Darkness", desc: "Around the band",
         min: 0.1, max: 0.9, step: 0.05, show: percent },
       { key: "rulerBright", type: "range", symbol: "sun", name: "Brightness", desc: "Inside the band",
@@ -352,6 +357,9 @@ function focusSample() {
     above.style.height = top + "px";
     band.style.top = top + "px";
     band.style.height = height + "px";
+    band.style.left = band.style.right = ((1 - s.rulerWidth) * 50) + "%";
+    band.style.boxShadow = s.rulerWidth < 1 ? `0 0 0 100vmax ${look.shade}` : "none";
+    band.style.clipPath = s.rulerWidth < 1 ? `inset(0 -100vmax)` : "none";
     below.style.top = top + height + "px";
     above.style.background = below.style.background = look.shade;
     band.style.backdropFilter = look.bright > 1 ? `brightness(${look.bright})` : "none";

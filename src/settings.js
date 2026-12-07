@@ -24,7 +24,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 
   // Read-aloud
   reader: true,      // show the player on pages
-  rate: 1,           // speed, 0.5 to 2
+  rate: 1,           // speed, 0.5 to 1.3 (testers: faster voices get hard to understand)
   voice: "",         // version 0.1's single voice choice; still used if it fits the language
   voices: Object.freeze({}),  // a voice per language: { en: voiceURI, ru: voiceURI }; missing = automatic
   highlight: true,   // highlight the sentence being read
@@ -39,6 +39,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   rulerBright: 0.15, // how much brighter the band is, 0 to 0.5
   rulerColor: "black", // a key of RULER_COLORS: the colour of the darkness
   rulerLines: 2,     // how many lines tall the band is, 1 to 5
+  rulerWidth: 1,     // how wide the band is, as a share of the window, 0.3 to 1
+  rulerSnap: true,   // the band sits on the text line nearest the mouse, not on the mouse
 
   // Extras
   pictures: true,    // show pictures in the full reading tab
@@ -67,7 +69,7 @@ const SIZE_MAX = 32;
 const SIZE_STEP = 2;
 
 const RATE_MIN = 0.5;
-const RATE_MAX = 2;
+const RATE_MAX = 1.3;
 const RATE_STEP = 0.1;
 
 /**
@@ -108,7 +110,7 @@ const STYLE_VARS = Object.freeze([
 const SWITCHES = Object.freeze([
   "on", "bigText", "spaced", "fontOn", "tintOn", "shortLines", "noItalics",
   "leftAlign", "calm", "reader", "highlight", "follow", "paraButtons", "autoplay",
-  "ruler", "pictures", "checkTyping"
+  "ruler", "rulerSnap", "pictures", "checkTyping"
 ]);
 
 /** A number kept between min and max, rounded to steps of `step` (and to 2 decimals). */
@@ -157,6 +159,7 @@ function normalizeSettings(raw) {
   if (isNumber(raw.rulerDark)) s.rulerDark = stepped(raw.rulerDark, 0.1, 0.9, 0.05);
   if (isNumber(raw.rulerBright)) s.rulerBright = stepped(raw.rulerBright, 0, 0.5, 0.05);
   if (isNumber(raw.rulerLines)) s.rulerLines = stepped(raw.rulerLines, 1, 5, 1);
+  if (isNumber(raw.rulerWidth)) s.rulerWidth = stepped(raw.rulerWidth, 0.3, 1, 0.1);
   if (Object.hasOwn(RULER_COLORS, raw.rulerColor)) s.rulerColor = raw.rulerColor;
 
   // Settings saved by version 0.1 used choices instead of switches.
@@ -229,6 +232,8 @@ function rulerStyle(settings) {
   return {
     band: Math.round(size * line * (s.rulerLines + 0.4)),
     shade: `rgba(${RULER_COLORS[s.rulerColor]}, ${s.rulerDark})`,
-    bright: Math.round((1 + s.rulerBright) * 100) / 100
+    bright: Math.round((1 + s.rulerBright) * 100) / 100,
+    width: s.rulerWidth,
+    snap: s.rulerSnap
   };
 }

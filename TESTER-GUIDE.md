@@ -43,7 +43,7 @@ Use a long article: a Wikipedia page or a news story. Tick what works.
   (pause), `Ctrl+Shift+7` (back) and `Ctrl+Shift+9` (forward). On a Mac: `Command` instead of `Ctrl`.
 - [ ] **Back into the last part.** Just after a new part starts, press back. Does it play the end of the part before?
 - [ ] **Settings.** Click the icon, then the **All settings** button at the top (three sliders). Is everything easy to find?
-- [ ] **Line focus.** In Settings, switch on **Line focus**. Try Lines, Darkness and Colour.
+- [ ] **Line focus.** In Settings, switch on **Line focus**. Try Lines, Width, Snap, Darkness and Colour.
 - [ ] **First letters.** Settings → Page → First letters → **Words**. Helpful, or too busy?
 - [ ] **Spelling.** Select a word on a page, right-click → **Spelling help**. In the
   popup's Spelling tab, type `becos`, then `there`.

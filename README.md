@@ -30,7 +30,7 @@ has all of them, each with a symbol and a few words. Changes show on open pages 
   - **Parts.** The page is read in parts of about a minute: a heading and what
     follows it, with long topics cut between paragraphs. A bar above the part you
     hear has ▶/⏸, an **Autoplay** switch (on: the next part plays by itself; off:
-    it waits for ▶), a **speed slider** (0.5×–2×) and the time on the whole page,
+    it waits for ▶), a **speed slider** (0.5×–1.3×; faster browser voices became hard to understand in testing) and the time on the whole page,
     like `3:10 / 14:05`.
   - **Jumps.** Back and forward jump 5, 10, 15 or 30 seconds (10 at first), across
     parts, as if the page were one recording: 3 seconds into a part, "back 10 s"
@@ -46,7 +46,7 @@ has all of them, each with a symbol and a few words. Changes show on open pages 
     references and footnotes, and Wikipedia's fact boxes.
 - **Line focus**: the page goes darker except a band that follows the mouse (and
   the sentence being read). Lines in the band (1–5), darkness, extra brightness
-  inside the band, and the colour of the dark part (black, navy, sepia, green) can be set.
+  inside the band, and the colour of the dark part (black, navy, sepia, green) can be set, and so can the band's **width** (30–100 %, around the mouse). **Snap** (on by default) puts the band on the text line nearest the mouse, so it doesn't wobble. Both came from a tester.
 - **Spelling helper**: type a word the way it sounds ("becos", "fone", "shud") in
   the popup, or select a word on a page and right-click → Spelling help.
   Words that sound the same (there / their / they're) come first, each with what
