@@ -85,6 +85,8 @@ html.no-pictures .article :is(img, figure, picture) { display: none; }
 
 /* Read-aloud's highlight and pick outline, as on pages */
 ::highlight(dh-sentence) { background-color: #ffe27a; color: #111111; }
+::highlight(dh-word) { background-color: #ffb300; color: #000000; }
+::highlight(dh-hover) { background-color: rgba(29, 107, 115, 0.2); text-decoration: underline 3px #1d6b73; }
 [data-dh-pick] { outline: 3px dashed #1d6b73; outline-offset: 3px; cursor: pointer; }
 
 .status { max-width: 60ch; margin: 40px auto; padding: 0 24px; font-size: 18px; }

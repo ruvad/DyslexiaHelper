@@ -1,7 +1,7 @@
 # Dyslexia Helper: guide for testers
 
 Thank you for testing! Dyslexia Helper is a Chrome extension that makes web
-pages easier to read and reads them aloud. It takes about **20 minutes** to try.
+pages easier to read and reads them aloud. It takes about **25 minutes** to try.
 
 You need: **Google Chrome** on your own computer. School computers often block
 step 2 below; a home computer is best.
@@ -36,14 +36,23 @@ Use a long article: a Wikipedia page or a news story. Tick what works.
 
 - [ ] **Easy read.** Click the icon → switch on **Easy read**. Is the page easier to read? Try **Basic** and **Extra**.
 - [ ] **Listen.** Press ▶ in the player at the bottom right, then click a paragraph.
-  Does it start there? Does the yellow highlight follow the voice?
+  Does it start there? Does the yellow highlight follow the voice? Is the word being
+  said marked in a stronger colour, at the right moment?
 - [ ] **Parts.** The page is read in parts. The bar at the top of the part has
-  pause, **Auto** and a speed slider. Try them. With Auto off, does it stop when the part ends?
+  pause, **Auto**, **Follow** (scrolling) and a speed slider. Try them. With Auto off,
+  does it stop when the part ends? Does the page scroll smoothly? With Follow off, does it stay still?
+- [ ] **Jump to a word.** While it reads, hold `Alt` and click a word further down.
+  Does the voice go on from that word? (Mac: `Option`.)
+- [ ] **Move and hide the player.** Drag the dots on its left side. Press the down-arrow button
+  at its right end to hide it, then the round button to bring it back. Does it stay where you put it on other pages?
 - [ ] **Keys.** While it reads, open another program and press `Ctrl+Shift+8`
-  (pause), `Ctrl+Shift+7` (back) and `Ctrl+Shift+9` (forward). On a Mac: `Command` instead of `Ctrl`.
+  (pause), `Ctrl+Shift+7` (back) and `Ctrl+Shift+9` (forward). In Chrome, `Ctrl+Shift+6`
+  switches line focus on and off. On a Mac: `Command` instead of `Ctrl`.
 - [ ] **Back into the last part.** Just after a new part starts, press back. Does it play the end of the part before?
 - [ ] **Settings.** Click the icon, then the **All settings** button at the top (three sliders). Is everything easy to find?
-- [ ] **Line focus.** In Settings, switch on **Line focus**. Try Lines, Width, Snap, Darkness and Colour.
+- [ ] **Line focus.** In Settings, switch on **Line focus**. With **Lines** at 1, does the
+  band cover only the line you read? Try **Width**, **Shade** and **Snap**, and under
+  More: **Above** and **Below**. Does the preview help?
 - [ ] **First letters.** Settings → Page → First letters → **Words**. Helpful, or too busy?
 - [ ] **Spelling.** Select a word on a page, right-click → **Spelling help**. In the
   popup's Spelling tab, type `becos`, then `there`.
@@ -59,6 +68,8 @@ Use a long article: a Wikipedia page or a news story. Tick what works.
 
 - The first time, **click the page once** before pressing ▶. Chrome asks for this.
 - Times and jumps are estimates. A jump can land a few words early or late.
+- With Chrome's online "Google" voices the marked word is worked out from the time, so
+  it can be a word early or late. Voices on the computer mark it exactly.
 - It doesn't work on **PDFs** or inside **Google Docs**.
 - Spelling help knows **English** words only.
 - Brightness in Line focus only shows on coloured pages, not white ones.

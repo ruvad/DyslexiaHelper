@@ -151,6 +151,16 @@ html[data-dh~="extra"] [data-dh-main] :is(p, li) {
   background-color: #ffe27a;
   color: #111111;
 }
+/* The word being said: the same yellow, much stronger. */
+::highlight(dh-word) {
+  background-color: #ffb300;
+  color: #000000;
+}
+/* The word under the mouse while the "jump" key is held: click to go on from it. */
+::highlight(dh-hover) {
+  background-color: rgba(29, 107, 115, 0.2);
+  text-decoration: underline 3px #1d6b73;
+}
 [data-dh-pick] {
   outline: 3px dashed #1d6b73 !important;
   outline-offset: 3px !important;

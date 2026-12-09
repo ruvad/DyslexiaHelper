@@ -2,8 +2,8 @@
 
 A Chrome extension that helps high-school students with dyslexia read long web
 articles for school research. One switch turns any page into an easy-read page.
-Read-aloud plays the page in parts of about a minute, with keys to pause and jump
-back from any app. A spelling helper finds the word you meant from how it sounds,
+Read-aloud plays the page in parts of about a minute and marks each word as it is
+said, with keys to pause and jump back from any app (and Alt + click to jump to a word). A spelling helper finds the word you meant from how it sounds,
 and a speed test finds the look you read best with.
 
 **Testing it?** See [TESTER-GUIDE.md](TESTER-GUIDE.md): how to install it and what to try.
@@ -30,23 +30,51 @@ has all of them, each with a symbol and a few words. Changes show on open pages 
   - **Parts.** The page is read in parts of about a minute: a heading and what
     follows it, with long topics cut between paragraphs. A bar above the part you
     hear has ▶/⏸, an **Autoplay** switch (on: the next part plays by itself; off:
-    it waits for ▶), a **speed slider** (0.5×–1.3×; faster browser voices became hard to understand in testing) and the time on the whole page,
-    like `3:10 / 14:05`.
+    it waits for ▶), a **Follow** switch (scrolling along on or off), a **speed
+    slider** (0.5×–1.3×; faster browser voices became hard to understand in testing)
+    and the time on the whole page, like `3:10 / 14:05`.
+  - **The word being said** is highlighted brighter, inside the highlighted sentence.
+    Most voices on the computer report each word as they say it; for voices that
+    don't (Chrome's online Google voices), the word is worked out from the time.
+  - **Jump to a word**: hold **Alt** and click any word in what is being read: the
+    voice goes on from that word. If nothing is playing, it starts reading the page
+    from there. The key (Alt, Ctrl, Shift or none) and the click (click, double-click
+    or middle click) can be changed in Settings → Keys. Holding the key underlines
+    the word under the mouse.
   - **Jumps.** Back and forward jump 5, 10, 15 or 30 seconds (10 at first), across
     parts, as if the page were one recording: 3 seconds into a part, "back 10 s"
     plays the part before from 7 seconds before its end. The part before, the one
     you hear and the next are kept ready; the others are let go.
   - **Keys that work from any app** (you can change them at `chrome://extensions/shortcuts`):
     `Ctrl+Shift+7` back, `Ctrl+Shift+8` play/pause, `Ctrl+Shift+9` forward.
+  - **On/off keys** (while Chrome is in front): `Ctrl+Shift+6` switches line focus on
+    or off; read-aloud's on/off key has no key at first (Chrome lets an extension
+    suggest only four) — pick one at `chrome://extensions/shortcuts`.
+  - **The player** can be moved: drag its grip (the dots on its left), or focus the grip
+    and use the arrow keys. It stays where you put it, on every page. The ⌄ button
+    hides it as one small round button (the bar above the part hides too); reading
+    and the keys go on. Click the round button to bring it back.
   - **Right-click → Read aloud** reads the selected text, or what is written in a text box.
   - A voice for each language: every sentence is read in its own language. Online
     voices are labelled. In Microsoft Edge the extension also gets Edge's natural voices.
-  - Highlight the sentence being read; follow along as the page scrolls.
+  - Highlight the sentence being read. **Follow along** scrolls gently: only when the
+    words being read leave the middle of the window, gliding them back to a third of
+    the way down. If you scroll yourself, it waits 4 seconds. "Calm" (or the computer's
+    reduce-motion setting) makes it jump instead of glide; Follow off never scrolls.
   - Not read: menus, sidebars, footers, reference marks like [1], lists of
     references and footnotes, and Wikipedia's fact boxes.
-- **Line focus**: the page goes darker except a band that follows the mouse (and
-  the sentence being read). Lines in the band (1–5), darkness, extra brightness
-  inside the band, and the colour of the dark part (black, navy, sepia, green) can be set, and so can the band's **width** (30–100 %, around the mouse). **Snap** (on by default) puts the band on the text line nearest the mouse, so it doesn't wobble. Both came from a tester.
+- **Line focus**: the page goes darker except a band over the line you read.
+  - The band is measured from the real text: one line covers that line's own space,
+    up to halfway to the lines above and below, so it never reaches the next line's
+    letters. **Lines** (1–5) adds whole lines.
+  - **Above** and **Below** (−10 to +40 px) move the top and the bottom edge on their own.
+  - **Width** in px (200 px to the full window), centred on the mouse; the sides of
+    the band's row are shaded too.
+  - **Shade**: how dark the page outside the band is (0–95 %). Also in the popup.
+  - **Snap** (on by default): the band sits on the text line nearest the mouse, so it
+    doesn't wobble. While read-aloud speaks, the band follows the line of the word being said.
+  - Brightness inside the band, and the shade's colour (black, navy, sepia, green).
+  - The settings page has a live preview of all of these.
 - **Spelling helper**: type a word the way it sounds ("becos", "fone", "shud") in
   the popup, or select a word on a page and right-click → Spelling help.
   Words that sound the same (there / their / they're) come first, each with what
@@ -81,6 +109,11 @@ extensions on its own pages (like `chrome://` pages or the Web Store).
   starts at the beginning of a word.
 - **One click first.** Chrome lets a page talk only after you have clicked or typed
   in it once. Until then ▶ shows where it will start and asks for one click.
+- **The word highlight** is exact with voices that report words (most voices on the
+  computer, Edge's natural voices); with Chrome's online Google voices it is worked out
+  from the time and can be a word or two early or late.
+- **Jump to a word** with Alt: on a Mac that is the Option key. Ctrl + click on a Mac is
+  a right-click, so pick Alt or Shift there.
 - **Keys.** Chrome leaves a key unset if another extension already uses it, and on
   some Windows computers `Ctrl+Shift` may also switch the keyboard language. Either way,
   pick other keys at `chrome://extensions/shortcuts` (Settings → Keys has a button).
@@ -94,13 +127,15 @@ extensions on its own pages (like `chrome://` pages or the Web Store).
   extensions can't run, and Google Docs draws its text in its own way.
 - **The Russian audio guide** needs a Russian voice on the computer. Without one the
   guide uses English and says why.
-- **Tested how:** the logic has 160+ checks in `tests/tests.html`. The pages were
-  also tested in headless Chrome on Windows with a fake browser API (500+ checks,
+- **Tested how:** the logic has 170+ checks in `tests/tests.html`. The pages were
+  also tested in headless Chrome on Windows with a fake browser API (600 checks,
   on test pages and on a saved copy of Wikipedia's "Dyslexia" article; that test
-  kit is not in this repository). A short check in a real browser (Microsoft Edge
+  kit is not in this repository). Short checks in a real browser (Microsoft Edge
   on Windows): the extension loads, the welcome page opens and its guide speaks,
-  and read-aloud reads with a real voice. Not yet tested: by real users, long pages
-  with real voices (how exact the jumps feel), or on a Mac.
+  read-aloud reads with a real voice, the word highlight follows that voice word by
+  word, Alt + click on a word jumps there, and the keys (including `Ctrl+Shift+6`)
+  are assigned. One tester has tried version 3.1. Not yet tested: dragging the player
+  with a real mouse, long pages with real voices (how exact the jumps feel), or a Mac.
 
 ## Why these defaults
 

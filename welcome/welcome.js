@@ -28,8 +28,8 @@ const STEPS = [
   },
   {
     symbol: "parts",
-    en: ["Parts and keys", "Pages are read in parts. The bar above the part you hear has pause, autoplay and speed. {back} goes back, {play} pauses, {forward} goes forward."],
-    ru: ["Части и клавиши", "Страница читается по частям. Над частью, которую вы слушаете, есть пауза, автовоспроизведение и скорость. {back}: назад, {play}: пауза, {forward}: вперёд."]
+    en: ["Parts and keys", "Pages are read in parts. The bar above the part you hear has pause, autoplay and speed. {back} goes back, {play} pauses, {forward} goes forward. Hold Alt and click a word to jump to it."],
+    ru: ["Части и клавиши", "Страница читается по частям. Над частью, которую вы слушаете, есть пауза, автовоспроизведение и скорость. {back}: назад, {play}: пауза, {forward}: вперёд. Чтобы перейти к слову, удерживайте Alt и щёлкните по нему."]
   },
   {
     symbol: "band",

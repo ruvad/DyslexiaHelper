@@ -86,7 +86,20 @@ async function targetTab(tab) {
   return active || null;
 }
 
+// 5. Switch keys: line focus or read-aloud on / off, on every page at once (the
+//    pages hear the settings change). Chrome allows only four suggested keys,
+//    so read-aloud's switch has none at first: people pick one on the shortcuts page.
+const TOGGLES = { "dh-ruler": "ruler", "dh-reader": "reader" };
+
+async function toggleSetting(key) {
+  const stored = await chrome.storage.sync.get(SETTINGS_KEY);
+  const settings = normalizeSettings(stored[SETTINGS_KEY]);
+  settings[key] = !settings[key];
+  await chrome.storage.sync.set({ [SETTINGS_KEY]: settings });
+}
+
 chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (TOGGLES[command]) return toggleSetting(TOGGLES[command]);
   const name = COMMANDS[command];
   if (!name) return;
   const target = await targetTab(tab);

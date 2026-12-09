@@ -13,6 +13,12 @@
 // setting), across sections too, as if the page were one recording, and land
 // on the start of a word.
 //
+// While it speaks, the sentence is highlighted and the word being said is
+// highlighted brighter: the voice reports each word ("boundary" events) where
+// it can; where it can't (Chrome's Google voices), the word is worked out from
+// the time. Holding the "jump" key (Alt at first) and clicking a word makes the
+// voice go on from that word.
+//
 // Honest limits: browser voices make no audio file, so the times are worked
 // out from the voice's speed. Every sentence that is spoken is measured, so
 // they get more exact as you listen. And Chrome lets a page speak only after
@@ -85,9 +91,36 @@ function sentencesFrom(pieces) {
     const range = document.createRange();
     range.setStart(pieces[a.index].node, pieces[a.index].start + a.offset);
     range.setEnd(pieces[b.index].node, pieces[b.index].start + b.offset);
-    result.push({ text: span.text, range, chars: span.text.length });
+    // pieces + lengths + start: so a word inside the sentence can be found on the page, and a click on the page in the sentence
+    result.push({ text: span.text, range, chars: span.text.length, pieces, lengths, start: span.start });
   }
   return result;
+}
+
+/** A Range over letters a..b of a sentence, or null (text from a text box has no place on the page). */
+function rangeIn(sentence, a, b) {
+  if (!sentence || !sentence.pieces) return null;
+  const p = locate(sentence.lengths, sentence.start + a);
+  const q = locate(sentence.lengths, sentence.start + b, true);
+  if (!p || !q) return null;
+  const range = document.createRange();
+  range.setStart(sentence.pieces[p.index].node, sentence.pieces[p.index].start + p.offset);
+  range.setEnd(sentence.pieces[q.index].node, sentence.pieces[q.index].start + q.offset);
+  return range;
+}
+
+/** Which letter of a sentence a point on the page (text node + offset) is, or -1. */
+function offsetIn(sentence, node, offset) {
+  if (!sentence || !sentence.pieces) return -1;
+  let before = 0;
+  for (const piece of sentence.pieces) {
+    if (piece.node === node && offset >= piece.start && offset <= piece.end) {
+      const at = before + offset - piece.start - sentence.start;
+      return at >= 0 && at <= sentence.chars ? at : -1;
+    }
+    before += piece.end - piece.start;
+  }
+  return -1;
 }
 
 /** The biggest reading block around an element (a whole list item, not just a word in it). */
@@ -310,6 +343,8 @@ function speakAt() {
 
   const generation = ++reader.generation;
   speechSynthesis.cancel();
+  stopWordClock();
+  const words = alignWords(sentence.text, text, from);
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.rate = reader.settings.rate;
   // Each sentence's own alphabet picks its language, so a Russian sentence on an
@@ -320,10 +355,20 @@ function speakAt() {
   if (voice) utterance.voice = voice;
 
   utterance.onstart = () => {
-    if (generation === reader.generation) reader.clock = performance.now();
+    if (generation !== reader.generation) return;
+    reader.clock = performance.now();
+    startWordClock(generation, sentence, words);
+  };
+  // The voice says which word it has reached (most voices on this computer do;
+  // Chrome's online Google voices don't: then the word clock guesses from the time).
+  utterance.onboundary = (event) => {
+    if (generation !== reader.generation || (event.name && event.name !== "word")) return;
+    wordClock.heard = true;
+    showWord(sentence, wordAtSpoken(words, event.charIndex));
   };
   utterance.onend = () => {
     if (generation !== reader.generation) return;   // stopped or restarted meanwhile
+    stopWordClock();
     learn(section, sentence, from, text);
     nextSentence();
   };
@@ -342,9 +387,56 @@ function speakAt() {
   reader.playing = true;
   reader.clock = 0;
   showSentence(sentence.range);
+  showWord(sentence, words[0] || null);
   showSection();
   showState();
   speechSynthesis.speak(utterance);
+}
+
+// ---------------------------------------------------------------- the word being said
+
+/** Guesses the word from the time, for voices that don't report words. */
+const wordClock = { timer: 0, heard: false };
+
+function startWordClock(generation, sentence, words) {
+  stopWordClock();
+  wordClock.heard = false;
+  if (!words.length) return;
+  wordClock.timer = setInterval(() => {
+    if (generation !== reader.generation || !reader.clock) return stopWordClock();
+    if (wordClock.heard) return stopWordClock();         // the voice reports words itself: no guessing
+    showWord(sentence, wordAtSpoken(words, Math.round(spokenSeconds() * reader.cps)));
+  }, 120);
+}
+
+function stopWordClock() {
+  clearInterval(wordClock.timer);
+  wordClock.timer = 0;
+}
+
+let shownWord = null;
+/** Highlights one word of the sentence, brighter than the sentence, and lets the ruler and the scrolling follow it. */
+function showWord(sentence, word) {
+  if (!word || !sentence || word === shownWord) return;
+  shownWord = word;
+  const range = rangeIn(sentence, word.start, word.end);
+  if (!range) return;
+  if (reader.settings.highlightWord && window.CSS && CSS.highlights && typeof Highlight === "function") {
+    const mark = new Highlight(range);
+    mark.priority = 1;   // painted over the sentence's highlight
+    CSS.highlights.set("dh-word", mark);
+  }
+  followRange(range);
+  if (typeof rulerFollow === "function") rulerFollow(range);
+}
+
+/** The word at letter `char` of the current sentence (where a pause or a jump put us). */
+function showWordAt(char) {
+  const sentence = currentSentence();
+  if (!sentence) return;
+  const word = alignWords(sentence.text, sentence.text.slice(char), char)[0];
+  shownWord = null;
+  showWord(sentence, word || null);
 }
 
 function nextSentence() {
@@ -400,7 +492,9 @@ function pause() {
   reader.generation += 1;
   reader.playing = false;
   reader.clock = 0;
+  stopWordClock();
   speechSynthesis.cancel();
+  showWordAt(reader.at.char);
   showState();
   showTime();
 }
@@ -414,6 +508,8 @@ function stopReading() {
   reader.generation += 1;
   reader.playing = false;
   reader.clock = 0;
+  stopWordClock();
+  stopFollowing();
   if (reader.doc) tellPlaying(false);
   reader.doc = null;
   reader.at = START;
@@ -610,18 +706,173 @@ function showSentence(range) {
   if (reader.settings.highlight && window.CSS && CSS.highlights && typeof Highlight === "function") {
     CSS.highlights.set("dh-sentence", new Highlight(range));
   }
-  if (reader.settings.follow) {
-    const box = range.getBoundingClientRect();
-    if (box.height && (box.top < 80 || box.bottom > window.innerHeight - 120)) {
-      const calm = reader.settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
-      window.scrollBy({ top: box.top - window.innerHeight / 3, behavior: calm ? "auto" : "smooth" });
-    }
-  }
+  if (window.CSS && CSS.highlights) CSS.highlights.delete("dh-word");
+  shownWord = null;
+  // Follow the sentence's first line; then each word as it is said (showWord).
+  const first = [...range.getClientRects()].find((r) => r.height > 0);
+  if (first) followBox(first);
   if (typeof rulerFollow === "function") rulerFollow(range);
 }
 
 function clearSentence() {
-  if (window.CSS && CSS.highlights) CSS.highlights.delete("dh-sentence");
+  if (window.CSS && CSS.highlights) {
+    CSS.highlights.delete("dh-sentence");
+    CSS.highlights.delete("dh-word");
+  }
+  shownWord = null;
+}
+
+// ---------------------------------------------------------------- following along (scrolling)
+//
+// The page scrolls only when the words being read leave a comfortable band in
+// the middle of the window, and then glides (slow start, slow end) to bring
+// them to a third of the way down. If you scroll yourself, it waits 4 seconds
+// before following again. "Calm" or the computer's "reduce motion" setting:
+// it jumps instead of gliding. "Follow" off: it never scrolls.
+
+const following = { frame: 0, userUntil: 0, lastDelta: 0 };
+
+function followRange(range) {
+  const box = [...range.getClientRects()].find((r) => r.height > 0);
+  if (box) followBox(box);
+}
+
+function followBox(box) {
+  if (!reader.settings.follow || performance.now() < following.userUntil) return;
+  const delta = followDelta(box.top, box.bottom, window.innerHeight);
+  if (!delta || following.frame) return;   // in the comfortable band, or already gliding there
+  following.lastDelta = delta;
+  const calm = reader.settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (calm) return window.scrollBy(0, delta);
+  const from = window.scrollY;
+  const started = performance.now();
+  const duration = scrollDuration(delta);
+  const step = (now) => {
+    const t = Math.min(1, (now - started) / duration);
+    window.scrollTo(window.scrollX, from + delta * easeInOut(t));
+    following.frame = t < 1 ? requestAnimationFrame(step) : 0;
+  };
+  following.frame = requestAnimationFrame(step);
+}
+
+function stopFollowing() {
+  if (following.frame) cancelAnimationFrame(following.frame);
+  following.frame = 0;
+}
+
+/** You scrolled yourself: stop gliding, and don't follow for a few seconds. */
+function onUserScroll(event) {
+  if (event.type === "keydown" && !["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)) return;
+  if (!reader.doc) return;
+  stopFollowing();
+  following.userUntil = performance.now() + 4000;
+}
+
+// ---------------------------------------------------------------- jumping to a word
+
+/** Where a point on the page is in what is being read: { section, sentence, char }, or null. */
+function placeOfPoint(node, offset) {
+  if (!reader.doc || !node || node.nodeType !== Node.TEXT_NODE) return null;
+  const sections = reader.doc.sections;
+  const index = sections.findIndex((s) => s.sentences
+    ? s.sentences.some((sentence) => offsetIn(sentence, node, offset) >= 0)
+    : s.blocks.some((block) => block.contains(node)));
+  if (index < 0) return null;
+  prepare(index);
+  const sentences = sections[index].sentences || [];
+  for (let k = 0; k < sentences.length; k++) {
+    const char = offsetIn(sentences[k], node, offset);
+    if (char < 0) continue;
+    const start = wordStart(sentences[k].text, Math.min(char, sentences[k].chars));
+    return { section: index, sentence: k, char: start };
+  }
+  return null;
+}
+
+/** The text position under the mouse. */
+function pointAt(event) {
+  const caret = document.caretRangeFromPoint && document.caretRangeFromPoint(event.clientX, event.clientY);
+  return caret ? { node: caret.startContainer, offset: caret.startOffset } : null;
+}
+
+/** Alt+click (or the chosen combination) on a word: the voice goes on from it. */
+function onJumpClick(event) {
+  if (!reader.ui || !isJumpEvent(event, reader.settings) || isOurs(event)) return;
+  if (para.host && event.composedPath().includes(para.host)) return;
+  const point = pointAt(event);
+  if (!point) return;
+  let place = placeOfPoint(point.node, point.offset);
+  if (!place && !reader.doc && reader.settings.jumpKey !== "none") {
+    // Nothing is being read yet: read the page, from that word.
+    const block = outerBlock(point.node.parentElement);
+    if (!block) return;
+    stopPicking();
+    stopReading();
+    reader.doc = pageDoc(block);
+    place = reader.doc && placeOfPoint(point.node, point.offset);
+    if (!place) { reader.doc = null; return; }
+  }
+  if (!place) return;
+  event.preventDefault();          // no link opened, no download (Alt+click), no new tab (Ctrl+click)
+  event.stopPropagation();
+  const selection = window.getSelection();
+  if (selection && event.type === "dblclick") selection.removeAllRanges();   // a double-click selects the word
+  reader.generation += 1;
+  reader.clock = 0;
+  stopFollowing();
+  reader.at = place;
+  play();
+  showTime();
+}
+
+/** A middle click must not start the page's auto-scrolling when it is a jump. */
+function onJumpMouseDown(event) {
+  if (event.button === 1 && reader.settings.jumpMouse === "middle" && reader.doc
+      && isJumpEvent({ ...pick(event), type: "auxclick" }, reader.settings)) event.preventDefault();
+}
+const pick = (e) => ({ altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, button: e.button });
+
+/** While the jump key is held (or always, if no key is needed), the word under the mouse is underlined. */
+let hoverFrame = 0;
+let hoverEvent = null;
+function onJumpHover(event) {
+  hoverEvent = event;
+  if (!hoverFrame) hoverFrame = requestAnimationFrame(showHover);
+}
+function showHover() {
+  hoverFrame = 0;
+  const event = hoverEvent;
+  const s = reader.settings;
+  const keyHeld = event && (s.jumpKey === "none" ? !!reader.doc
+    : s.jumpKey === "alt" ? event.altKey : s.jumpKey === "ctrl" ? (event.ctrlKey || event.metaKey) : s.jumpKey === "shift" ? event.shiftKey : false);
+  if (!keyHeld || !window.CSS || !CSS.highlights || typeof Highlight !== "function") return clearHover();
+  const point = pointAt(event);
+  const text = point && point.node.nodeType === Node.TEXT_NODE ? point.node.data : "";
+  if (!text || point.node.parentElement.closest(NEVER_READ)) return clearHover();
+  let a = point.offset;
+  let b = point.offset;
+  while (a > 0 && /[\p{L}\p{N}'’]/u.test(text[a - 1])) a -= 1;
+  while (b < text.length && /[\p{L}\p{N}'’]/u.test(text[b])) b += 1;
+  if (a === b) return clearHover();
+  const range = document.createRange();
+  range.setStart(point.node, a);
+  range.setEnd(point.node, b);
+  CSS.highlights.set("dh-hover", new Highlight(range));
+}
+function clearHover() {
+  if (window.CSS && CSS.highlights) CSS.highlights.delete("dh-hover");
+}
+function onJumpKeyUp() {
+  if (reader.settings.jumpKey !== "none") clearHover();
+}
+
+function listenForJumps(on) {
+  const method = on ? "addEventListener" : "removeEventListener";
+  for (const type of ["click", "dblclick", "auxclick"]) document[method](type, onJumpClick, true);
+  document[method]("mousedown", onJumpMouseDown, true);
+  document[method]("mousemove", onJumpHover, { capture: true, passive: true });
+  document[method]("keyup", onJumpKeyUp, true);
+  if (!on) clearHover();
 }
 
 /** Shows where reader.at is without speaking (paused, or after a jump while paused). */
@@ -645,6 +896,7 @@ function showState() {
   const skip = reader.settings.skip;
   if (reader.ui) {
     const { play, back, forward } = reader.ui;
+    reader.ui.bar.classList.toggle("mini", !!reader.settings.playerMin);
     const label = reader.playing ? "Pause" : reader.picking ? "Cancel picking" : "Read";
     play.setAttribute("aria-label", label);
     play.title = label;
@@ -663,6 +915,7 @@ function showState() {
     play.title = label;
     play.replaceChildren(icon(reader.playing ? "pause" : "play"));
     auto.setAttribute("aria-checked", String(!!reader.settings.autoplay));
+    reader.bar.follow.setAttribute("aria-pressed", String(!!reader.settings.follow));
     if (host.shadowRoot.activeElement !== rate) rate.value = String(reader.settings.rate);
     rateOut.textContent = rateLabel(reader.settings.rate);
   }
@@ -681,6 +934,8 @@ function showSection() {
     reader.marked = blocks.slice();
   }
   if (!reader.bar) buildSectionBar();
+  // A custom property: "all: initial" in the bar's own styles would beat a plain display.
+  reader.bar.host.style.setProperty("--dh-show", reader.settings.playerMin ? "none" : "block");
   showTime();   // first the time, so the bar has its full width when it is placed
   placeBar();
 }
@@ -762,8 +1017,8 @@ function saveSetting(change) {
 
 const SECTION_CSS = `
   :host { all: initial !important; position: fixed !important; top: 0 !important; left: 0 !important;
-          width: 0 !important; height: 0 !important; z-index: 2147483646 !important; }
-  .box { position: fixed; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+          width: 0 !important; height: 0 !important; z-index: 2147483646 !important; display: var(--dh-show, block) !important; }
+  .box { position: fixed; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
          padding: 4px 14px 4px 4px; background: #fbf5e6; color: #222; border: 2px solid #1d6b73;
          border-radius: 28px; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25); font: 14px/1.2 Verdana, sans-serif; }
   button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; }
@@ -781,8 +1036,12 @@ const SECTION_CSS = `
   .auto[aria-checked="true"] .track { background: #1d6b73; }
   .auto[aria-checked="true"] .thumb { left: 18px; }
   .auto[aria-checked="true"] .thumb svg { fill: #1d6b73; }
+  .follow { width: 32px; height: 32px; border-radius: 50%; color: #8a8478; }
+  .follow:hover { background: #e3f0ee; }
+  .follow[aria-pressed="true"] { color: #fff; background: #1d6b73; }
+  .follow svg { width: 20px; height: 20px; }
   .speed { display: flex; align-items: center; gap: 6px; color: #1d6b73; }
-  input[type="range"] { width: 100px; margin: 0; accent-color: #1d6b73; cursor: pointer; }
+  input[type="range"] { width: 76px; margin: 0; accent-color: #1d6b73; cursor: pointer; }
   .rate { min-width: 2.8em; font-weight: 700; color: #222; }
   .time { min-width: 7.6em; color: #4a463f; font-variant-numeric: tabular-nums; }   /* "12:34 / 56:07": the bar keeps its width */
   @media (prefers-reduced-motion: reduce) { .thumb { transition: none; } }
@@ -836,13 +1095,21 @@ function buildSectionBar() {
   const time = document.createElement("span");
   time.className = "time";
 
-  box.append(play, auto, speed, time);
+  const follow = document.createElement("button");
+  follow.type = "button";
+  follow.className = "follow";
+  follow.setAttribute("aria-label", "Follow along: scroll with the reading");
+  follow.title = "Follow along";
+  follow.append(icon("follow"));
+  follow.addEventListener("click", () => saveSetting({ follow: !reader.settings.follow }));
+
+  box.append(play, auto, follow, speed, time);
   shadow.append(box);
   // Clicking the bar must not clear what the user selected (but the slider needs its clicks).
   shadow.addEventListener("mousedown", (event) => { if (event.target !== rate) event.preventDefault(); });
 
   document.documentElement.append(host);
-  reader.bar = { host, box, play, auto, rate, rateOut, time, timer: setInterval(showTime, 500) };
+  reader.bar = { host, box, play, auto, follow, rate, rateOut, time, timer: setInterval(showTime, 500) };
   window.addEventListener("scroll", placeBarSoon, { passive: true });
   window.addEventListener("resize", placeBarSoon, { passive: true });
   showState();
@@ -859,7 +1126,11 @@ const ICONS = {
   full: "M4 4h7v2H6v5H4zm9 0h7v7h-2V6h-5zM4 13h2v5h5v2H4zm14 5v-5h2v7h-7v-2z",
   rewind: { line: "M12 6A7 7 0 1 1 5.94 9.5", fill: "M8.5 6 13 2.6v6.8z" },
   forward: { line: "M12 6A7 7 0 1 0 18.06 9.5", fill: "M15.5 6 11 2.6v6.8z" },
-  speed: { line: "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5" }
+  speed: { line: "M4.5 17a7.5 7.5 0 1 1 15 0M12 17l3.5-4.5" },
+  follow: { line: "M3 6h10M3 11h10M3 16h7M18 4v15M15 16l3 3 3-3" },
+  grip: "M9 6h2v2H9zm4 0h2v2h-2zM9 11h2v2H9zm4 0h2v2h-2zM9 16h2v2H9zm4 0h2v2h-2z",
+  hide: { line: "M6 9l6 6 6-6" },
+  speaker: { line: "M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11", fill: "M4 9.5h3.5L12 6v12l-4.5-3.5H4z" }
 };
 
 /** An SVG icon; `number` is written in the middle (the seconds on ⟲ and ⟳). */
@@ -911,8 +1182,8 @@ function addCss(shadow, css) {
 }
 
 const PLAYER_CSS = `
-  :host { all: initial !important; position: fixed !important; right: 16px !important;
-          bottom: 16px !important; z-index: 2147483647 !important; }
+  :host { all: initial !important; position: fixed !important; z-index: 2147483647 !important;
+          right: var(--dh-right, 16px) !important; bottom: var(--dh-bottom, 16px) !important; }
   .bar { position: relative; display: flex; align-items: center; gap: 2px; padding: 6px;
          background: #fbf5e6; color: #222; border: 2px solid #1d6b73; border-radius: 16px;
          box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28); font: 15px/1.2 Verdana, sans-serif; }
@@ -926,6 +1197,15 @@ const PLAYER_CSS = `
   .hint { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: 300px;
           margin: 0; padding: 8px 10px; border-radius: 10px; background: #222; color: #fff; font-size: 14px; line-height: 1.4; }
   .hint:empty { display: none; }
+  .hint.under { bottom: auto; top: calc(100% + 8px); }
+  .grip { width: 24px; cursor: grab; color: #5f5a50; touch-action: none; }
+  .grip:active { cursor: grabbing; }
+  .grip svg { width: 20px; height: 26px; }
+  .hide svg, .show svg { width: 20px; height: 20px; }
+  .show { display: none; }
+  .bar.mini > :not(.show):not(.hint) { display: none; }
+  .bar.mini .show { display: grid; width: 44px; height: 44px; border-radius: 50%; background: #1d6b73; color: #fff; }
+  .bar.mini { padding: 4px; border-radius: 50%; }
 `;
 
 function button(name, label, onClick, extraClass = "") {
@@ -957,17 +1237,92 @@ function buildPlayer() {
   const play = button("play", "Read", onPlayButton, "main");
   const back = button("rewind", "Back", () => seek(-reader.settings.skip));
   const forward = button("forward", "Forward", () => seek(reader.settings.skip));
-  bar.append(hint, button("all", "Read the whole page", readAll), back, play, forward, button("stop", "Stop", stopReading));
+  const grip = button("grip", "Move the player: drag it, or use the arrow keys", () => {}, "grip");
+  const hide = button("hide", "Hide the player (the keys still work)", () => saveSetting({ playerMin: true }), "hide");
+  const show = button("speaker", "Show the player", () => saveSetting({ playerMin: false }), "show");
+  bar.append(hint, grip, button("all", "Read the whole page", readAll), back, play, forward, button("stop", "Stop", stopReading));
   // In the reading tab itself there is nothing more to open.
   if (!window.DH_IN_READER) bar.append(button("full", "Open the full reading tab", openFull));
+  bar.append(hide, show);
   shadow.append(bar);
 
   // Clicking the player must not clear the text the user selected on the page.
   shadow.addEventListener("mousedown", (event) => event.preventDefault());
+  grip.addEventListener("pointerdown", startDrag);
+  grip.addEventListener("keydown", onGripKey);
 
   document.documentElement.append(host);
-  reader.ui = { host, play, back, forward, hint };
+  reader.ui = { host, bar, play, back, forward, hint, grip, hide, show };
+  placePlayer();
+  window.addEventListener("resize", onPlayerResize, { passive: true });
   showState();
+}
+
+// ---------------------------------------------------------------- moving and hiding the player
+//
+// The player sits playerRight / playerBottom px from the window's right and
+// bottom edges (saved, so it stays where you put it on every page), always
+// kept inside the window. Hidden, it is one small round button; the bar
+// above the part hides too, and reading and the keys go on.
+
+function placePlayer(spot = null) {
+  const ui = reader.ui;
+  if (!ui) return;
+  const where = spot && Number.isFinite(spot.right) && Number.isFinite(spot.bottom)
+    ? spot : { right: reader.settings.playerRight, bottom: reader.settings.playerBottom };
+  const width = ui.bar.offsetWidth || 340;
+  const height = ui.bar.offsetHeight || 60;
+  const view = document.documentElement;   // the window without its scrollbars
+  const right = Math.round(Math.min(Math.max(0, where.right), Math.max(0, (view.clientWidth || window.innerWidth) - width)));
+  const bottom = Math.round(Math.min(Math.max(0, where.bottom), Math.max(0, (view.clientHeight || window.innerHeight) - height)));
+  // Custom properties: "all: initial" in the player's own styles can't wipe them out.
+  ui.host.style.setProperty("--dh-right", right + "px");
+  ui.host.style.setProperty("--dh-bottom", bottom + "px");
+  // Near the top of the window, hints open below the player instead of above it.
+  ui.hint.classList.toggle("under", (view.clientHeight || window.innerHeight) - bottom - height < 90);
+  return { right, bottom };
+}
+
+/** A smaller window: keep the player inside it (the saved place stays the same). */
+function onPlayerResize() {
+  placePlayer();
+}
+
+let drag = null;
+function startDrag(event) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const grip = reader.ui.grip;
+  try {
+    grip.setPointerCapture(event.pointerId);   // keep getting the moves even outside the grip
+  } catch {
+    // A pointer Chrome doesn't know (in tests): drag without capturing it.
+  }
+  drag = { x: event.clientX, y: event.clientY, right: reader.settings.playerRight, bottom: reader.settings.playerBottom, spot: null };
+  const move = (e) => {
+    drag.spot = placePlayer({ right: drag.right - (e.clientX - drag.x), bottom: drag.bottom - (e.clientY - drag.y) });
+  };
+  const end = () => {
+    grip.removeEventListener("pointermove", move);
+    grip.removeEventListener("pointerup", end);
+    grip.removeEventListener("pointercancel", end);
+    if (drag && drag.spot) saveSetting({ playerRight: drag.spot.right, playerBottom: drag.spot.bottom });
+    drag = null;
+  };
+  grip.addEventListener("pointermove", move);
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+}
+
+/** Arrow keys on the grip move the player 20 px (Shift: 80 px). */
+function onGripKey(event) {
+  const step = event.shiftKey ? 80 : 20;
+  const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+  const move = moves[event.key];
+  if (!move) return;
+  event.preventDefault();
+  const spot = placePlayer({ right: reader.settings.playerRight + move[0], bottom: reader.settings.playerBottom + move[1] });
+  saveSetting({ playerRight: spot.right, playerBottom: spot.bottom });
 }
 
 // ---------------------------------------------------------------- ▶ beside each paragraph
@@ -1047,14 +1402,23 @@ function readAloudUpdate(settings) {
       stopReading();
       reader.ui.host.remove();
       reader.ui = null;
+      window.removeEventListener("resize", onPlayerResize);
+      listenForJumps(false);
+      for (const type of ["wheel", "touchmove", "keydown"]) document.removeEventListener(type, onUserScroll, true);
     }
     removeParaButton();
     return;
   }
-  if (!reader.ui) buildPlayer();
+  if (!reader.ui) {
+    buildPlayer();
+    listenForJumps(true);
+    for (const type of ["wheel", "touchmove", "keydown"]) document.addEventListener(type, onUserScroll, { capture: true, passive: true });
+  }
   if (settings.paraButtons && !para.host) buildParaButton();
   if (!settings.paraButtons && para.host) removeParaButton();
-  if (!settings.highlight) clearSentence();
+  if (!settings.highlight && window.CSS && CSS.highlights) CSS.highlights.delete("dh-sentence");
+  if (!settings.highlightWord && window.CSS && CSS.highlights) CSS.highlights.delete("dh-word");
+  if (!settings.follow) stopFollowing();
 
   const voiceChanged = before.rate !== settings.rate || before.voice !== settings.voice
     || JSON.stringify(before.voices) !== JSON.stringify(settings.voices);
@@ -1062,6 +1426,9 @@ function readAloudUpdate(settings) {
     reader.at = place;
     speakAt();
   }
+  placePlayer();
+  if (!before.playerMin && settings.playerMin) showHint("Hidden. Reading and the keys go on. Click the button to show it.", 4000);
   showState();
   showTime();
+  if (reader.doc) showSection();   // the bar above the part hides and shows with the player
 }

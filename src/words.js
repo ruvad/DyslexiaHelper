@@ -3,6 +3,8 @@
 //    for the "first letters" colouring.
 //  - HOMOPHONES / homophoneGroup: words that sound alike, each with a short
 //    meaning, for the spelling helper ("there, their or they're?").
+//  - alignWords / wordAtSpoken: which word of a sentence the voice is saying,
+//    for read-aloud's word highlight.
 
 /**
  * Positions of the first letter of every word ("words") or every sentence
@@ -61,4 +63,38 @@ function homophoneGroup(word) {
   const w = String(word || "").toLowerCase().replace(/’/g, "'");
   const group = HOMOPHONES.find((g) => g.some(([x]) => x === w));
   return group ? group.map(([x, meaning]) => ({ word: x, meaning })) : null;
+}
+
+/**
+ * Lines up the words a voice is given with the sentence on the page. The voice
+ * gets `spoken`: the sentence from letter `from` on, cleaned up (speakable()
+ * drops marks like [1] and extra spaces), so its letters don't line up with
+ * the page's. Returns [{ spoken, start, end }]: where each word starts in the
+ * spoken text, and where its letters are in `original` (without the
+ * punctuation around it: "said," → "said").
+ */
+function alignWords(original, spoken, from = 0) {
+  const words = [];
+  const re = /\S+/g;
+  let cursor = from;
+  let m;
+  while ((m = re.exec(spoken))) {
+    const at = original.indexOf(m[0], cursor);
+    if (at < 0) continue;
+    cursor = at + m[0].length;
+    const core = /[\p{L}\p{N}](?:[\p{L}\p{N}'’-]*[\p{L}\p{N}])?/u.exec(m[0]);
+    if (!core) continue;   // only punctuation, like "–"
+    words.push({ spoken: m.index, start: at + core.index, end: at + core.index + core[0].length });
+  }
+  return words;
+}
+
+/** The word the voice is saying at letter `index` of the spoken text: the last one that starts at or before it. */
+function wordAtSpoken(words, index) {
+  let found = null;
+  for (const word of words) {
+    if (word.spoken > index) break;
+    found = word;
+  }
+  return found;
 }

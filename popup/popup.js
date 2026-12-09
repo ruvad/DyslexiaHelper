@@ -79,6 +79,8 @@ function showSettings() {
   $("font").value = settings.font;
   $("rate").value = String(settings.rate);
   $("rate-out").textContent = rateLabel(settings.rate);
+  $("ruler-dark").value = String(settings.rulerDark);
+  $("ruler-dark-out").textContent = Math.round(settings.rulerDark * 100) + "%";
   for (const radio of all('input[name="spacing"]')) radio.checked = radio.value === settings.spacing;
   for (const radio of all('input[name="tint"]')) radio.checked = radio.value === settings.tint;
   showVoice();
@@ -114,7 +116,9 @@ function connectControls() {
   }
   $("full").addEventListener("click", openFull);
   $("size").addEventListener("input", (e) => save({ size: Number(e.target.value) }));
+  $("rate").max = String(RATE_MAX);   // the slider ends where the settings do
   $("rate").addEventListener("input", (e) => save({ rate: Number(e.target.value) }));
+  $("ruler-dark").addEventListener("input", (e) => save({ rulerDark: Number(e.target.value) }));
   $("font").addEventListener("change", (e) => save({ font: e.target.value }));
   $("voice-lang").addEventListener("change", showVoice);
   $("voice").addEventListener("change", (e) => {

@@ -129,7 +129,7 @@ group("Settings: easyReadStyle", (test) => {
   });
   test("ruler band follows text size and spacing", () => {
     ok(rulerStyle({ on: true, size: 28, spacing: "wider" }).band > rulerStyle({ on: true, size: 20 }).band, "bigger text, same band");
-    same(rulerStyle({ on: false }).band, Math.round(18 * 1.5 * 2.4));
+    same(rulerStyle({ on: false }).band, Math.round(18 * 1.5 * 2));   // 2 lines, each with its own space
     ok(rulerStyle({ rulerLines: 4 }).band > rulerStyle({ rulerLines: 1 }).band, "more lines, same band");
   });
   test("line focus colours come from the settings", () => {
@@ -496,9 +496,15 @@ group("Settings: version 3", (test) => {
   });
   test("line focus numbers are kept in range and rounded", () => {
     const s = normalizeSettings({ rulerDark: 2, rulerBright: 0.123, rulerLines: 7.6, rulerColor: "pink" });
-    same([s.rulerDark, s.rulerBright, s.rulerLines, s.rulerColor], [0.9, 0.1, 5, "black"]);
-    const w = normalizeSettings({ rulerWidth: 0.04, rulerSnap: "yes" });
-    same([w.rulerWidth, w.rulerSnap, normalizeSettings({ rulerWidth: 0.66 }).rulerWidth], [0.3, true, 0.7]);
+    same([s.rulerDark, s.rulerBright, s.rulerLines, s.rulerColor], [0.95, 0.1, 5, "black"]);
+    const w = normalizeSettings({ rulerWidth: 90, rulerSnap: "yes", rulerAbove: -30, rulerBelow: 12.4 });
+    same([w.rulerWidth, w.rulerSnap, w.rulerAbove, w.rulerBelow], [200, true, -10, 12]);
+    same([normalizeSettings({ rulerWidth: 655 }).rulerWidth, normalizeSettings({ rulerWidth: 9999 }).rulerWidth, normalizeSettings({ rulerDark: 0 }).rulerDark], [660, 2000, 0]);
+  });
+  test("version 3.1's width (a share of the window) becomes px", () => {
+    same([normalizeSettings({ rulerWidth: 1 }).rulerWidth, normalizeSettings({ rulerWidth: 0.5 }).rulerWidth, normalizeSettings({ rulerWidth: 0.3 }).rulerWidth], [2000, 640, 380]);
+    same([rulerWidthLabel(2000), rulerWidthLabel(640)], ["Full", "640 px"]);
+    same([rulerStyle({}).width, rulerStyle({ rulerWidth: 640 }).width], [Infinity, 640]);
   });
   test("the widest spacing level exists", () => {
     same(normalizeSettings({ spacing: "widest" }).spacing, "widest");
@@ -641,6 +647,72 @@ group("Words: first letters and sound-alikes", (test) => {
   });
   test("a word with no sound-alike gives null", () => {
     same(homophoneGroup("elephant"), null);
+  });
+});
+
+group("Version 3.2: the band, the word, following, jumping", (test) => {
+  const look = (s) => rulerStyle(s);
+  test("one line: the band covers that line's own space and ends where the next line's begins", () => {
+    const box = rulerBox({ top: 100, height: 24, pitch: 36 }, look({ rulerLines: 1 }));
+    same([box.top, box.height], [94, 36]);   // half the 12 px gap above, half below
+    ok(box.top + box.height <= 136 - 6, "ends 6 px before the next line's letters (at 136)");
+  });
+  test("more lines add whole line spacings", () => {
+    same(rulerBox({ top: 100, height: 24, pitch: 36 }, look({ rulerLines: 3 })).height, 108);
+  });
+  test("above and below move each edge on its own", () => {
+    const a = rulerBox({ top: 100, height: 24, pitch: 36 }, look({ rulerLines: 1, rulerAbove: 10, rulerBelow: -2 }));
+    same([a.top, a.top + a.height], [84, 128]);
+    same(rulerBox({ top: 0, height: 10, pitch: 10 }, look({ rulerLines: 1, rulerAbove: -10, rulerBelow: -10 })).height, 4);   // never less than 4 px
+  });
+  test("tight lines (no gap): the band is just the letters", () => {
+    same(rulerBox({ top: 50, height: 20, pitch: 18 }, look({ rulerLines: 1 })), { top: 50, height: 20 });
+  });
+  test("new defaults: word highlight on, Alt + click jumps, shade 55 %, full width", () => {
+    const s = normalizeSettings(undefined);
+    same([s.highlightWord, s.jumpKey, s.jumpMouse, s.rulerDark, s.rulerWidth, s.rulerAbove, s.rulerBelow], [true, "alt", "click", 0.55, 2000, 0, 0]);
+    same([s.playerRight, s.playerBottom, s.playerMin], [16, 16, false]);
+    same([normalizeSettings({ playerRight: -5, playerBottom: 99999 }).playerRight, normalizeSettings({ playerBottom: 99999 }).playerBottom], [0, 4000]);
+    same([normalizeSettings({ jumpKey: "meta" }).jumpKey, normalizeSettings({ jumpMouse: "right" }).jumpMouse], ["alt", "click"]);
+  });
+  test("alignWords finds each spoken word in the page's sentence", () => {
+    const original = "Dyslexia is common.[1] It affects  reading, writing.";
+    const spoken = speakable(original);   // "Dyslexia is common. It affects reading, writing."
+    const words = alignWords(original, spoken);
+    same(words.map((w) => original.slice(w.start, w.end)).join("|"), "Dyslexia|is|common|It|affects|reading|writing");
+    same(spoken.slice(words[4].spoken, words[4].spoken + 7), "affects");
+  });
+  test("alignWords from the middle of a sentence", () => {
+    const original = "One two three four.";
+    const words = alignWords(original, speakable(original.slice(8)), 8);
+    same(words.map((w) => original.slice(w.start, w.end)), ["three", "four"]);
+    same(words[0].start, 8);
+  });
+  test("wordAtSpoken: the last word that has started", () => {
+    const words = alignWords("Hello big world", "Hello big world");
+    same([wordAtSpoken(words, 0).start, wordAtSpoken(words, 7).start, wordAtSpoken(words, 99).start], [0, 6, 10]);
+    same(wordAtSpoken([], 3), null);
+  });
+  test("following: no scrolling while the words are in the middle of the window", () => {
+    same(followDelta(300, 330, 1000), 0);
+    same(followDelta(800, 830, 1000), 500);    // low: brought up to 30 %
+    same(followDelta(50, 80, 1000), -250);     // high: brought down to 30 %
+  });
+  test("following glides: slow start, slow end, 0.4 to 0.9 s", () => {
+    same([easeInOut(0), easeInOut(0.5), easeInOut(1)], [0, 0.5, 1]);
+    ok(easeInOut(0.1) < 0.1 && easeInOut(0.9) > 0.9, "gentle at both ends");
+    same([scrollDuration(10), scrollDuration(-2000)], [400, 900]);
+  });
+  test("jump to a word: the key and the click must both match", () => {
+    const s = (jumpKey, jumpMouse = "click") => ({ jumpKey, jumpMouse });
+    const e = (type, keys = {}, button = 0) => ({ type, button, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...keys });
+    ok(isJumpEvent(e("click", { altKey: true }), s("alt")), "Alt + click");
+    ok(!isJumpEvent(e("click"), s("alt")), "a plain click is not a jump");
+    ok(!isJumpEvent(e("click", { altKey: true }), s("off")), "off");
+    ok(isJumpEvent(e("click", { metaKey: true }), s("ctrl")), "Command counts as Ctrl on a Mac");
+    ok(isJumpEvent(e("click"), s("none")) && !isJumpEvent(e("click", { shiftKey: true }), s("none")), "no key: a plain click only");
+    ok(isJumpEvent(e("dblclick", { shiftKey: true }), s("shift", "double")) && !isJumpEvent(e("click", { shiftKey: true }), s("shift", "double")), "double-click");
+    ok(isJumpEvent(e("auxclick", { altKey: true }, 1), s("alt", "middle")) && !isJumpEvent(e("click", { altKey: true }), s("alt", "middle")), "middle click");
   });
 });
 

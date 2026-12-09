@@ -135,3 +135,23 @@ function locate(lengths, position, atEnd = false) {
   }
   return null;
 }
+
+/**
+ * Following along: how far to scroll so the words being read stay easy to
+ * see. 0 while they are between 15 % and 70 % of the window's height (so the
+ * page doesn't move with every line); otherwise enough to bring them to 30 %.
+ */
+function followDelta(top, bottom, viewHeight) {
+  if (top >= viewHeight * 0.15 && bottom <= viewHeight * 0.7) return 0;
+  return Math.round(top - viewHeight * 0.3);
+}
+
+/** A gentle glide: slow start, slow end (t and the result go from 0 to 1). */
+function easeInOut(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+/** How long a glide of `distance` px takes: 0.4 to 0.9 seconds, longer for longer distances. */
+function scrollDuration(distance) {
+  return Math.round(Math.min(900, Math.max(400, 300 + Math.abs(distance) * 0.8)));
+}

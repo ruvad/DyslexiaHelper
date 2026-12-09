@@ -34,6 +34,11 @@ const SYMBOLS = {
   band: { line: "M3 4.5h18M3 19.5h18M3 9.5h18v5H3z" },
   height: { line: "M12 3v18M8.5 6.5 12 3l3.5 3.5M8.5 17.5 12 21l3.5-3.5M3 12h4M17 12h4" },
   width: { line: "M3 12h18M6.5 8.5 3 12l3.5 3.5M17.5 8.5 21 12l-3.5 3.5M12 3v4M12 17v4" },
+  above: { line: "M4 20h16M4 15h16M12 11V3M8.5 6.5 12 3l3.5 3.5" },
+  below: { line: "M4 4h16M4 9h16M12 13v8M8.5 17.5 12 21l3.5-3.5" },
+  word: { line: "M3 5.5h18M3 18.5h18M7.5 9h9v6h-9z" },
+  pointer: { line: "M6 3l5 16 2.5-6.5L20 10z" },
+  mouse: { line: "M12 3a6 6 0 0 0-6 6v6a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6zM12 6.5v3.5" },
   magnet: { line: "M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4ZM6 8h4M14 8h4" },
   moon: { line: "M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" },
   sun: { line: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" },
@@ -103,13 +108,14 @@ const GROUPS = [
     items: [
       { key: "rate", type: "range", symbol: "gauge", name: "Speed", desc: "How fast",
         min: RATE_MIN, max: RATE_MAX, step: RATE_STEP, show: rateLabel },
-      { key: "autoplay", type: "switch", symbol: "loop", name: "Autoplay", desc: "Next part plays" }
+      { key: "autoplay", type: "switch", symbol: "loop", name: "Autoplay", desc: "Next part plays" },
+      { key: "follow", type: "switch", symbol: "down", name: "Follow", desc: "Scroll gently along" }
     ],
     more: [
+      { key: "highlightWord", type: "switch", symbol: "word", name: "Word", desc: "Mark the word said" },
       { type: "voices", symbol: "person", name: "Voices", desc: "One per language" },
       { key: "paraButtons", type: "switch", symbol: "para", name: "▶ by paragraphs", desc: "Start anywhere" },
-      { key: "highlight", type: "switch", symbol: "marker", name: "Highlight", desc: "Show the sentence" },
-      { key: "follow", type: "switch", symbol: "down", name: "Follow", desc: "Scroll along" }
+      { key: "highlight", type: "switch", symbol: "marker", name: "Highlight", desc: "Show the sentence" }
     ]
   },
   {
@@ -118,14 +124,20 @@ const GROUPS = [
     items: [
       { key: "rulerLines", type: "range", symbol: "height", name: "Lines", desc: "Band height",
         min: 1, max: 5, step: 1, show: (v) => String(v) },
-      { key: "rulerWidth", type: "range", symbol: "width", name: "Width", desc: "Band width",
-        min: 0.3, max: 1, step: 0.1, show: percent },
-      { key: "rulerSnap", type: "switch", symbol: "magnet", name: "Snap", desc: "To the nearest line" },
-      { key: "rulerDark", type: "range", symbol: "moon", name: "Darkness", desc: "Around the band",
-        min: 0.1, max: 0.9, step: 0.05, show: percent },
+      { key: "rulerWidth", type: "range", symbol: "width", name: "Width", desc: "Band length",
+        min: RULER_WIDTH_MIN, max: RULER_WIDTH_FULL, step: 20, show: rulerWidthLabel },
+      { key: "rulerDark", type: "range", symbol: "moon", name: "Shade", desc: "Page outside the band",
+        min: 0, max: 0.95, step: 0.05, show: percent },
+      { key: "rulerSnap", type: "switch", symbol: "magnet", name: "Snap", desc: "To the nearest line" }
+    ],
+    more: [
+      { key: "rulerAbove", type: "range", symbol: "above", name: "Above", desc: "Room over the line",
+        min: -10, max: 40, step: 1, show: (v) => (v > 0 ? "+" : "") + v + " px" },
+      { key: "rulerBelow", type: "range", symbol: "below", name: "Below", desc: "Room under the line",
+        min: -10, max: 40, step: 1, show: (v) => (v > 0 ? "+" : "") + v + " px" },
       { key: "rulerBright", type: "range", symbol: "sun", name: "Brightness", desc: "Inside the band",
         min: 0, max: 0.5, step: 0.05, show: (v) => "+" + percent(v) },
-      { key: "rulerColor", type: "dots", symbol: "palette", name: "Colour", desc: "Of the darkness",
+      { key: "rulerColor", type: "dots", symbol: "palette", name: "Colour", desc: "Of the shade",
         options: Object.keys(RULER_COLORS).map((k) => [k, `rgb(${RULER_COLORS[k]})`, k[0].toUpperCase() + k.slice(1)]) }
     ],
     sample: focusSample
@@ -338,32 +350,49 @@ function focusSample() {
   const box = document.createElement("div");
   box.className = "focus-sample";
   box.setAttribute("aria-hidden", "true");
-  for (const line of ["Line focus keeps your eyes on one", "line at a time. The rest of the", "page goes darker, so it is easier", "to keep your place while you read", "a long article or a story."]) {
+  const lines = ["Line focus keeps your eyes on one", "line at a time. The rest of the", "page goes darker, so it is easier", "to keep your place while you read", "a long article or a story."].map((line) => {
     const p = document.createElement("p");
     p.textContent = line;
     box.append(p);
-  }
+    return p;
+  });
   const [above, band, below] = ["shade above", "band", "shade below"].map((cls) => {
     const div = document.createElement("div");
     div.className = cls;
     box.append(div);
     return div;
   });
-  const LINE = 26;   // the sample's line height (options.css)
+  const PITCH = 26;   // the sample's line height (options.css)
   painters.push((s) => {
     const look = rulerStyle({ ...s, on: false });
-    const height = Math.round(LINE * (s.rulerLines + 0.4));
-    const top = 10 + LINE - Math.round(LINE * 0.2);    // from the second line
+    // The letters of the second line, measured like the real band measures a page
+    // (a guess until the sample is on screen).
+    let letters = { top: 10 + PITCH + 3.5, height: 19 };
+    if (box.isConnected) {
+      const range = document.createRange();
+      range.selectNodeContents(lines[1]);
+      const rect = range.getClientRects()[0];
+      const outer = box.getBoundingClientRect();
+      if (rect && rect.height) letters = { top: rect.top - outer.top, height: rect.height };
+    }
+    const area = rulerBox({ ...letters, pitch: PITCH }, look);
+    const top = Math.max(0, area.top);
     above.style.height = top + "px";
     band.style.top = top + "px";
-    band.style.height = height + "px";
-    band.style.left = band.style.right = ((1 - s.rulerWidth) * 50) + "%";
-    band.style.boxShadow = s.rulerWidth < 1 ? `0 0 0 100vmax ${look.shade}` : "none";
-    band.style.clipPath = s.rulerWidth < 1 ? `inset(0 -100vmax)` : "none";
-    below.style.top = top + height + "px";
+    band.style.height = area.height + "px";
+    below.style.top = top + area.height + "px";
+    // Width in real px: the same length as on a page, centred in the sample.
+    const room = box.clientWidth || 600;
+    const full = !(look.width < room);
+    band.style.left = full ? "0px" : Math.round((room - look.width) / 2) + "px";
+    band.style.right = "auto";
+    band.style.width = full ? room + "px" : look.width + "px";
+    band.style.boxShadow = full ? "none" : `0 0 0 100vmax ${look.shade}`;
+    band.style.clipPath = full ? "none" : "inset(0 -100vmax)";
     above.style.background = below.style.background = look.shade;
     band.style.backdropFilter = look.bright > 1 ? `brightness(${look.bright})` : "none";
   });
+  requestAnimationFrame(() => paint(settings));   // measure again once the sample is on screen
   return box;
 }
 
@@ -427,7 +456,8 @@ function voicesFor(t) {
 
 // ---------------------------------------------------------------- keys
 
-const KEYS = [["dh-back", "rewind", "Back", "Jump back"], ["dh-play", "play", "Play / pause", "Start or stop"], ["dh-forward", "forward", "Forward", "Jump ahead"]];
+const KEYS = [["dh-back", "rewind", "Back", "Jump back"], ["dh-play", "play", "Play / pause", "Start or stop"], ["dh-forward", "forward", "Forward", "Jump ahead"],
+  ["dh-ruler", "band", "Line focus", "On or off"], ["dh-reader", "speaker", "Read aloud", "On or off"]];
 
 /** "Ctrl+Shift+7" as three key caps. */
 function keyCaps(shortcut) {
@@ -449,22 +479,37 @@ function keyCaps(shortcut) {
 function keysPart() {
   const box = document.createElement("div");
   const caps = new Map();
-  for (const [command, sym, name, desc] of KEYS) {
+  const keyRow = ([command, sym, name, desc]) => {
     const t = tile({ symbol: sym, name, desc });
     const holder = document.createElement("span");
     holder.append(keyCaps(""));
     t.ctl.append(holder);
     caps.set(command, holder);
-    box.append(t.row);
-  }
+    return t.row;
+  };
+  // In view: the three reading keys, the jump length and "jump to a word".
+  // Under More: the two on/off keys and which click jumps to a word.
+  for (const key of KEYS.slice(0, 3)) box.append(keyRow(key));
   box.append(buildItem({ key: "skip", type: "choice", symbol: "watch", name: "Jump", desc: "Seconds back or ahead",
     options: SKIPS.map((s) => [s, s + " s"]) }));
+  // Jump to a word: hold a key and click a word while it reads.
+  box.append(buildItem({ key: "jumpKey", type: "choice", symbol: "pointer", name: "To a word", desc: "Hold, click a word",
+    options: [["alt", "Alt"], ["ctrl", "Ctrl"], ["shift", "Shift"], ["none", "No key"], ["off", "Off"]] }));
+  const more = document.createElement("details");
+  more.className = "more";
+  const summary = document.createElement("summary");
+  summary.textContent = "More";
+  const mouse = buildItem({ key: "jumpMouse", type: "choice", symbol: "mouse", name: "Click", desc: "Which click",
+    options: [["click", "Click"], ["double", "Double"], ["middle", "Middle"]] });
+  updaters.push(() => { mouse.hidden = settings.jumpKey === "off"; });
+  more.append(summary, mouse, ...KEYS.slice(3).map(keyRow));
+  box.append(more);
   const buttons = document.createElement("div");
   buttons.className = "row-buttons";
   buttons.append(action("Change keys", "keyboard", () => chrome.tabs.create({ url: "chrome://extensions/shortcuts" })));
   const note = document.createElement("p");
   note.className = "desc";
-  note.textContent = "They work in any app. The first time, click the page once.";
+  note.textContent = "Back, play and forward work in any app. The first time, click the page once.";
   buttons.append(note);
   box.append(buttons);
 

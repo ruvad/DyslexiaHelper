@@ -28,18 +28,26 @@ const DEFAULT_SETTINGS = Object.freeze({
   voice: "",         // version 0.1's single voice choice; still used if it fits the language
   voices: Object.freeze({}),  // a voice per language: { en: voiceURI, ru: voiceURI }; missing = automatic
   highlight: true,   // highlight the sentence being read
-  follow: true,      // scroll so the sentence stays in view
+  highlightWord: true, // ...and the word being said in it, brighter
+  follow: true,      // scroll gently so the words being read stay in view
   paraButtons: true, // a ▶ button beside the paragraph under the mouse
   autoplay: true,    // when a section ends, go on to the next one
   skip: 10,          // seconds the rewind / forward buttons and keys jump
+  jumpKey: "alt",    // "Jump to a word": the key to hold ("alt" | "ctrl" | "shift" | "none") or "off"
+  jumpMouse: "click", // ...and the mouse action: "click" | "double" | "middle"
+  playerRight: 16,   // where the player is: px from the window's right edge...
+  playerBottom: 16,  // ...and from its bottom edge (moved by dragging its grip)
+  playerMin: false,  // the player hidden away as one small round button
 
   // Line focus (the reading ruler): a bright band at the mouse, the rest darker
   ruler: false,
-  rulerDark: 0.55,   // how dark the rest of the page gets, 0.1 to 0.9
+  rulerDark: 0.55,   // how dark the rest of the page gets, 0 to 0.95
   rulerBright: 0.15, // how much brighter the band is, 0 to 0.5
   rulerColor: "black", // a key of RULER_COLORS: the colour of the darkness
   rulerLines: 2,     // how many lines tall the band is, 1 to 5
-  rulerWidth: 1,     // how wide the band is, as a share of the window, 0.3 to 1
+  rulerWidth: 2000,  // how wide the band is in px, 200 to 2000 (2000 = the full window)
+  rulerAbove: 0,     // px added above the first line's own space (negative: less), -10 to 40
+  rulerBelow: 0,     // px added below the last line's own space (negative: less), -10 to 40
   rulerSnap: true,   // the band sits on the text line nearest the mouse, not on the mouse
 
   // Extras
@@ -49,6 +57,14 @@ const DEFAULT_SETTINGS = Object.freeze({
 
 /** First-letter colouring choices. */
 const FIRST_MODES = Object.freeze(["off", "words", "sentences"]);
+
+/** "Jump to a word": which key to hold while clicking, and which mouse action. */
+const JUMP_KEYS = Object.freeze(["off", "alt", "ctrl", "shift", "none"]);
+const JUMP_MOUSE = Object.freeze(["click", "double", "middle"]);
+
+/** Line focus width: the widest setting means "the full window". */
+const RULER_WIDTH_MIN = 200;
+const RULER_WIDTH_FULL = 2000;
 
 /** The rewind / forward jump lengths, in seconds. */
 const SKIPS = Object.freeze([5, 10, 15, 30]);
@@ -109,7 +125,7 @@ const STYLE_VARS = Object.freeze([
 /** The on/off settings, so normalizeSettings can treat them all the same way. */
 const SWITCHES = Object.freeze([
   "on", "bigText", "spaced", "fontOn", "tintOn", "shortLines", "noItalics",
-  "leftAlign", "calm", "reader", "highlight", "follow", "paraButtons", "autoplay",
+  "leftAlign", "calm", "reader", "highlight", "highlightWord", "follow", "paraButtons", "autoplay", "playerMin",
   "ruler", "rulerSnap", "pictures", "checkTyping"
 ]);
 
@@ -156,10 +172,21 @@ function normalizeSettings(raw) {
   if (Object.hasOwn(TINTS, raw.tint)) s.tint = raw.tint;
   if (FIRST_MODES.includes(raw.firstLetters)) s.firstLetters = raw.firstLetters;
   if (SKIPS.includes(raw.skip)) s.skip = raw.skip;
-  if (isNumber(raw.rulerDark)) s.rulerDark = stepped(raw.rulerDark, 0.1, 0.9, 0.05);
+  if (isNumber(raw.playerRight)) s.playerRight = stepped(raw.playerRight, 0, 4000, 1);
+  if (isNumber(raw.playerBottom)) s.playerBottom = stepped(raw.playerBottom, 0, 4000, 1);
+  if (JUMP_KEYS.includes(raw.jumpKey)) s.jumpKey = raw.jumpKey;
+  if (JUMP_MOUSE.includes(raw.jumpMouse)) s.jumpMouse = raw.jumpMouse;
+  if (isNumber(raw.rulerDark)) s.rulerDark = stepped(raw.rulerDark, 0, 0.95, 0.05);
   if (isNumber(raw.rulerBright)) s.rulerBright = stepped(raw.rulerBright, 0, 0.5, 0.05);
   if (isNumber(raw.rulerLines)) s.rulerLines = stepped(raw.rulerLines, 1, 5, 1);
-  if (isNumber(raw.rulerWidth)) s.rulerWidth = stepped(raw.rulerWidth, 0.3, 1, 0.1);
+  if (isNumber(raw.rulerWidth)) {
+    // Version 3.1 saved a share of the window (0.3 to 1): 1 was the full window,
+    // a smaller share becomes px of a 1280 px window.
+    const px = raw.rulerWidth > 1 ? raw.rulerWidth : raw.rulerWidth >= 1 ? RULER_WIDTH_FULL : raw.rulerWidth * 1280;
+    s.rulerWidth = stepped(px, RULER_WIDTH_MIN, RULER_WIDTH_FULL, 20);
+  }
+  if (isNumber(raw.rulerAbove)) s.rulerAbove = stepped(raw.rulerAbove, -10, 40, 1);
+  if (isNumber(raw.rulerBelow)) s.rulerBelow = stepped(raw.rulerBelow, -10, 40, 1);
   if (Object.hasOwn(RULER_COLORS, raw.rulerColor)) s.rulerColor = raw.rulerColor;
 
   // Settings saved by version 0.1 used choices instead of switches.
@@ -221,19 +248,61 @@ function rateLabel(rate) {
 }
 
 /**
- * How the line focus looks: the band's height in px (the chosen number of
- * lines, plus a little room), the colour of the darkness around it, and how
- * much brighter the band is (a CSS brightness() value: 1 = unchanged).
+ * How the line focus looks. The band covers the chosen number of text lines,
+ * each line with its own space: up to halfway to the line above and halfway
+ * to the line below, so it never reaches the next line's letters. `above`
+ * and `below` add (or take away) px at the top and the bottom (rulerBox). `pitch` and `letters` are a guess of the
+ * line spacing and the letters' height, for when there is no real line to
+ * measure (the band on the mouse, with Snap off). `shade` is the colour of the
+ * darkness, `bright` a CSS brightness() value (1 = unchanged), `width` px
+ * (Infinity = the full window).
  */
 function rulerStyle(settings) {
   const s = normalizeSettings(settings);
   const size = s.on && s.bigText ? s.size : 18;
   const line = s.on && s.spaced ? parseFloat(SPACINGS[s.spacing].line) : 1.5;
-  return {
-    band: Math.round(size * line * (s.rulerLines + 0.4)),
+  const pitch = size * line;
+  const letters = Math.min(pitch, size * 1.2);
+  const look = {
+    lines: s.rulerLines,
+    above: s.rulerAbove,
+    below: s.rulerBelow,
+    pitch,
+    letters,
     shade: `rgba(${RULER_COLORS[s.rulerColor]}, ${s.rulerDark})`,
     bright: Math.round((1 + s.rulerBright) * 100) / 100,
-    width: s.rulerWidth,
+    width: s.rulerWidth >= RULER_WIDTH_FULL ? Infinity : s.rulerWidth,
     snap: s.rulerSnap
   };
+  look.band = rulerBox({ top: 0, height: letters, pitch }, look).height;
+  return look;
+}
+
+/**
+ * The band over text lines: `line` is the first line's letters ({ top, height }
+ * on screen) and the distance from one line to the next (`pitch`). A line's
+ * own space is its letters plus half the gap to each neighbour, so lines'
+ * spaces meet halfway and one line's band ends where the next line's begins.
+ * Returns { top, height } in px, never less than 4 px tall.
+ */
+function rulerBox(line, look) {
+  const halfGap = Math.max(0, line.pitch - line.height) / 2;
+  const height = look.lines * Math.max(line.pitch, line.height) + look.above + look.below;
+  return { top: Math.round(line.top - halfGap - look.above), height: Math.max(4, Math.round(height)) };
+}
+
+/** "Full" or "640 px": the line focus width as the settings show it. */
+function rulerWidthLabel(px) {
+  return px >= RULER_WIDTH_FULL ? "Full" : px + " px";
+}
+
+/** Does a mouse event match the "jump to a word" setting? */
+function isJumpEvent(event, settings) {
+  const key = settings.jumpKey;
+  if (key === "off") return false;
+  const held = { alt: event.altKey, ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
+  if (key === "none" ? (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) : !held[key]) return false;
+  if (settings.jumpMouse === "middle") return event.type === "auxclick" && event.button === 1;
+  if (event.button !== 0) return false;
+  return settings.jumpMouse === "double" ? event.type === "dblclick" : event.type === "click";
 }
